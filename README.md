@@ -55,9 +55,11 @@ Six standard colours + a colour picker. While the picker is active, click anywhe
 ### Website searches
 Searching one website looks like it does in Arc, in the website's colour.
 
+![Typing “youtu” and pressing Tab to search YouTube for funny cats](media/search.webp)
+
 Part of a shortcut is enough, so `@y` then `Space` or `Tab` searches YouTube if its shortcut is `@youtube`. If more than one matches, the first in `Settings > Search` is used. Only for shortcuts that start with a symbol, like `@`.
 
-![Typing “youtu” and pressing Tab to search YouTube for funny cats](media/search.webp)
+![Typing “@y” and pressing Space to search YouTube for funny cats](media/shortcut.webp)
 
 ## Shortcuts
 
