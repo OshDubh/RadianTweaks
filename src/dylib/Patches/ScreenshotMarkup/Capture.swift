@@ -427,6 +427,8 @@ import SwiftUI
             if markup.selected != nil { markup.select(nil) } else { close() }
         case _ where canvas == nil: return false
         case (51, _, []), (117, _, []): markup.removeSelected()
+        case (_, "[", []): markup.moveSelected(forward: false)
+        case (_, "]", []): markup.moveSelected(forward: true)
         case (_, "c", .command): copyPicture()
         case (_, "s", .command): save()
         case (_, "z", .command): change { $0.undo() }

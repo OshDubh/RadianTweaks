@@ -158,6 +158,16 @@ struct Mark {
         return tool == .text ? box.contains(point) : path.cgPath.copy(strokingWithWidth: 14, lineCap: .round, lineJoin: .round, miterLimit: 10).contains(point)
     }
     func isInside(_ point: NSPoint) -> Bool { tool.canBeFilled && path.contains(point) }
+
+    /// Whether they cover the same place, so it matters which one is in front. The inside of an outline doesn't count.
+    func overlaps(_ other: Mark) -> Bool { covered.contains { part in other.covered.contains { $0.intersects(part) } } }
+
+    private var covered: [CGPath] {
+        let shape = path.cgPath
+        if tool == .text { return [shape] }
+        let line = shape.copy(strokingWithWidth: path.lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 10)
+        return isFilled ? [line, shape] : [line]
+    }
 }
 
 @Observable final class Markup {
@@ -209,6 +219,16 @@ struct Mark {
         guard let selected else { return }
         self.selected = nil
         change { $0.remove(at: selected) }
+    }
+
+    /// Past the next one it overlaps. The others don't matter, as that wouldn't change anything.
+    func moveSelected(forward: Bool) {
+        guard let selected else { return }
+        let mark = marks[selected]
+        let next = forward ? marks.indices.first { $0 > selected && marks[$0].overlaps(mark) } : marks.indices.last { $0 < selected && marks[$0].overlaps(mark) }
+        guard let next else { return }
+        change { $0.insert($0.remove(at: selected), at: next) }
+        self.selected = next
     }
 
     /// The one in front, by its line first, so one inside another can be reached.
