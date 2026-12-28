@@ -24,6 +24,7 @@
 #define RTRadianCommandBarOverlay "CommandBarOverlayView"
 #define RTRadianSearchField "StartPageSearchView"
 #define RTRadianSearchChip "SiteSearchChipView"
+#define RTRadianSearchOffer "SiteSearchOfferView"
 #define RTRadianResultRow "OmniboxResultRowView"
 #define RTRadianFieldCoordinator "TrackedTextField.Coordinator"
 // Pops the video out when you switch apps.

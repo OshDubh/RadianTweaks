@@ -10,7 +10,7 @@ import AppKit
     // Swift passes a function on in another way when its type is generic, so this is read and written as it is.
     private struct SwitchToTab { var call: ((UUID) -> Void)? }
     // Laid out like Radian's.
-    private struct SiteSearch { var id: String, name: String, shortcut: String, address: String }
+    private struct SiteSearch: Decodable { var id: String, name: String, shortcut: String, address: String }
 
     private static let search = RTRadianSearchField, scheme = "radiantweaks-command"
     private static let model = RTClass("OmniboxModel").flatMap(Layout.fields(ofClass:)) ?? []
@@ -31,7 +31,7 @@ import AppKit
             && names(suggestion) == [
                 "value: Swift.String", "kind: Radian.OmniboxSuggestion.Kind", "title: Swift.Optional<Swift.String>", "visitCount: Swift.Int",
                 "lastVisit: Swift.Optional<Foundation.Date>", "tab: Swift.Optional<Radian.BrowserSessionID>", "savedTab: Swift.Optional<Foundation.UUID>",
-            ] && has(names(contentType), ["showsResults: Swift.Bool"]) && has(names(content.type), ["title: Swift.String", "pill: Swift.Optional<Swift.String>"])
+            ] && has(names(contentType), ["text: Swift.String", "showsResults: Swift.Bool", "siteSearch: Swift.Optional<Radian.SiteSearch>", "offeredSiteSearch: Swift.Optional<Radian.SiteSearch>", "tabTakesOffer: Swift.Bool"]) && has(names(content.type), ["title: Swift.String", "pill: Swift.Optional<Swift.String>"])
             && ["site", "face", "fill", "label"].allSatisfy { name in RTClass(RTRadianSearchChip).flatMap(Layout.fields(ofClass:))?.contains { $0.name == name } == true }
             && RTClass(RTRadianResultRow).flatMap(Layout.fields(ofClass:))?.contains { $0.name == "icon" && _typeName($0.type, qualified: true) == "Radian.OmniboxIconLayers" } == true
     }
@@ -53,10 +53,12 @@ import AppKit
     @objc(add:type:again:) static func add(_ result: UnsafeMutableRawPointer, type: UnsafeRawPointer, again: () -> Void) {
         Page.follow()
         let changed = RTViews(search).compactMap(bar).map { add(to: $0.model, in: $0.window) }
-        guard changed.contains(true) else { return }
-        func clear<T>(_: T.Type) { result.assumingMemoryBound(to: T.self).deinitialize(count: 1) }
-        _openExistential(unsafeBitCast(type, to: Any.Type.self), do: clear)
-        again()
+        if changed.contains(true) {
+            func clear<T>(_: T.Type) { result.assumingMemoryBound(to: T.self).deinitialize(count: 1) }
+            _openExistential(unsafeBitCast(type, to: Any.Type.self), do: clear)
+            again()
+        }
+        if let contentType, let place = places[type], place >= 0 { offer(in: Value(contentType, at: result + place, in: self)) }
     }
 
     private struct Weak { weak var object: AnyObject? }
@@ -108,7 +110,6 @@ import AppKit
         }
         guard let cache = Value(model, "suggestionCache"), cache.unwrapped != nil, let made = Layout.wrapped(cache.type).map({ Value($0, at: cache.memory, in: model) }),
               let inputs = made[0], let results = made[1], let text = inputs["text"]?.get(String.self) else { return false }
-        if text == "/ ", !only { return enter(model, in: window, from: "/") }
         guard var list = lists[key] else {
             look(for: model, in: window)
             return false
@@ -200,24 +201,93 @@ import AppKit
     private static func isOnlyCommands(_ model: AnyObject) -> Bool { site(model) == scheme }
 
     /// `typed` comes back when you delete the name.
-    @discardableResult private static func enter(_ model: AnyObject, in window: NSWindow, from typed: String) -> Bool {
-        DispatchQueue.main.async {
-            guard let editor = window.firstResponder as? NSTextView, site(model) == nil else { return }
-            editor.selectAll(nil)
-            editor.insertText("", replacementRange: editor.selectedRange())
-            Value(model, "siteSearchTrigger")?.set(typed)
-            Value(model, "_siteSearch")?.memory.assumingMemoryBound(to: SiteSearch?.self).pointee = SiteSearch(id: scheme, name: "Commands", shortcut: "/", address: scheme + ":%s")
-            Page.update()
+    private static func enterCommands(_ model: AnyObject, in editor: NSTextView, from typed: String) {
+        editor.selectAll(nil)
+        editor.insertText("", replacementRange: editor.selectedRange())
+        Value(model, "siteSearchTrigger")?.set(typed)
+        Value(model, "_siteSearch")?.memory.assumingMemoryBound(to: SiteSearch?.self).pointee = SiteSearch(id: scheme, name: "Commands", shortcut: "/", address: scheme + ":%s")
+        Page.update()
+    }
+
+    /// The bar that's typed in, if it isn't already for one website or commands.
+    private static func model(of editor: NSTextView) -> AnyObject? {
+        guard isOn, !editor.hasMarkedText(), let view = RTViews(search).first(where: { editor.isDescendant(of: $0) }), let model = bar(view)?.model,
+              site(model) == nil, Value(model, "_mode")?.caseName == "search" else { return nil }
+        return model
+    }
+
+    /// Tab. Whether that was all it had to do.
+    @objc(tabIn:) static func tab(in editor: NSTextView) -> Bool {
+        let typed = editor.string
+        guard let model = model(of: editor) else { return false }
+        if typed.isEmpty {
+            enterCommands(model, in: editor, from: "")
+            return true
         }
+        if Searches.saved?.tabActivatesSiteSearch == true { finish(model, in: editor, with: "") }
         return false
     }
 
-    /// Tab in an empty bar. Whether it did something.
-    @objc(tabIn:) static func tab(in editor: NSTextView) -> Bool {
-        guard isOn, editor.string.isEmpty, let window = editor.window,
-              let view = RTViews(search).first(where: { editor.isDescendant(of: $0) }), let model = bar(view)?.model, site(model) == nil, Value(model, "_mode")?.caseName == "search" else { return false }
-        enter(model, in: window, from: "")
+    /// Backspace. With nothing to bring back Radian would type the shortcut, so this leaves commands itself. Whether it did.
+    @objc(deleteIn:) static func delete(in editor: NSTextView) -> Bool {
+        guard isOn, editor.string.isEmpty, let view = RTViews(search).first(where: { editor.isDescendant(of: $0) }), let model = onlyCommands(in: view),
+              Value(model, "siteSearchTrigger")?.get(String.self) == "" else { return false }
+        Value(model, "_siteSearch")?.memory.assumingMemoryBound(to: SiteSearch?.self).pointee = nil
+        Page.update()
         return true
+    }
+
+    /// Something was typed. Whether it was a space after a shortcut that Radian doesn't know.
+    @objc(typedIn:) static func typed(in editor: NSTextView) -> Bool {
+        guard editor.string.hasSuffix(" "), let model = model(of: editor) else { return false }
+        let typed = String(editor.string.dropLast())
+        if typed == "/" {
+            enterCommands(model, in: editor, from: typed)
+            return true
+        }
+        return Searches.saved?.spaceActivatesSiteSearch == true && finish(model, in: editor, with: " ")
+    }
+
+    // MARK: Shortcuts
+
+    /// The website searches in Radian's settings.
+    private struct Searches: Decodable {
+        let siteSearches: [SiteSearch], tabActivatesSiteSearch: Bool, spaceActivatesSiteSearch: Bool
+
+        static var saved: Searches? { UserDefaults.standard.data(forKey: "searchPreferences").flatMap { try? JSONDecoder().decode(Searches.self, from: $0) } }
+
+        /// The first one with a shortcut that starts with `typed`. Nil for a whole shortcut, which Radian knows itself, and for
+        /// letters, because those can be the start of any search.
+        func first(for typed: String) -> SiteSearch? {
+            let typed = typed.lowercased()
+            guard typed.count > 1, let sign = typed.first, !sign.isLetter, !sign.isNumber, !siteSearches.contains(where: { $0.shortcut.lowercased() == typed }) else { return nil }
+            return siteSearches.first { $0.shortcut.lowercased().hasPrefix(typed) }
+        }
+    }
+
+    /// Types the rest of the shortcut and then `end`, so Radian goes on as always. Only what you typed comes back when you
+    /// delete the name. Whether there was one.
+    @discardableResult private static func finish(_ model: AnyObject, in editor: NSTextView, with end: String) -> Bool {
+        let typed = String(editor.string.dropLast(end.count))
+        guard let search = Searches.saved?.first(for: typed) else { return false }
+        editor.selectAll(nil)
+        editor.insertText(search.shortcut + end, replacementRange: editor.selectedRange())
+        DispatchQueue.main.async { if site(model) == search.id { Value(model, "siteSearchTrigger")?.set(typed) } }
+        return true
+    }
+
+    /// Before Radian does what a click on the offer does.
+    @objc(choose:) static func choose(_ offer: NSView) {
+        guard let bar = offer.superview, bar.isKind(of: RTClass(search)), let editor = (RTObject(bar, "editor") as? NSTextField)?.currentEditor() as? NSTextView, let model = model(of: editor) else { return }
+        finish(model, in: editor, with: "")
+    }
+
+    /// Shows which website it would be, like Radian does for a whole shortcut.
+    private static func offer(in content: Value) {
+        guard let offered = content["offeredSiteSearch"], offered.unwrapped == nil, content["siteSearch"]?.unwrapped == nil, content["mode"]?.caseName == "search",
+              let typed = content["text"]?.get(String.self), let searches = Searches.saved, let site = searches.first(for: typed) else { return }
+        offered.memory.assumingMemoryBound(to: SiteSearch?.self).pointee = site
+        content["tabTakesOffer"]?.set(searches.tabActivatesSiteSearch)
     }
 
     private static func onlyCommands(in view: NSView) -> AnyObject? { bar(view).map(\.model).flatMap { isOnlyCommands($0) ? $0 : nil } }
