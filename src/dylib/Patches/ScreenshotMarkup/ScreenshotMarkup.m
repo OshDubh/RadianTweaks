@@ -1,6 +1,7 @@
 #import "StdPatch/StdPatch.h"
 #import "RadianTweaks-Swift.h"
 #import <dlfcn.h>
+#import <objc/runtime.h>
 
 // Arc's Capture: click or drag over part of a page, draw on it, then copy, save or share it.
 
@@ -13,7 +14,7 @@ static NSMenuItem *sItem;
 - (BOOL)validateMenuItem:(NSMenuItem *)item { return RTCapture.isPossible; }
 @end
 
-/// At the end of the menu with Print. Radian can make its menus again, and then it's put back.
+/// At the end of the menu with Print.
 static void PlaceItem(BOOL on) {
     if (!on) return [sItem.menu removeItem:sItem];
     for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
@@ -37,8 +38,15 @@ static void Install(RTPatch *patch) {
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
         return patch->on && [RTCapture handleKey:event] ? nil : event;
     }];
-    for (NSNotificationName name in @[ NSMenuDidBeginTrackingNotification, NSApplicationDidFinishLaunchingNotification ])
-        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *note) { PlaceItem(patch->on); }];
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *note) { PlaceItem(patch->on); }];
+    // Each time a menu opens, SwiftUI first fills it again with only Radian's own items.
+    Method fill = class_getInstanceMethod(NSClassFromString(@"SwiftUI.AppKitMainMenuItem"), @selector(menuNeedsUpdate:));
+    if (!fill) return RTLog(@"SwiftUI fills menus in another way, so Capture… can be missing from the File menu");
+    void (*original)(id, SEL, NSMenu *) = (void *)method_getImplementation(fill);
+    method_setImplementation(fill, imp_implementationWithBlock(^(id filler, NSMenu *menu) {
+        original(filler, @selector(menuNeedsUpdate:), menu);
+        PlaceItem(patch->on);
+    }));
 }
 
 static void Apply(RTPatch *patch) {
@@ -47,7 +55,9 @@ static void Apply(RTPatch *patch) {
 }
 
 static NSString *Verify(RTPatch *patch) {
-    PlaceItem(patch->on);
+    // Like when they open.
+    for (NSMenuItem *top in NSApp.mainMenu.itemArray)
+        if ([top.submenu.delegate respondsToSelector:@selector(menuNeedsUpdate:)]) [top.submenu.delegate menuNeedsUpdate:top.submenu];
     return patch->on == (sItem.menu != nil) ? nil : patch->on ? @"it isn’t in the File menu" : @"it’s still in the File menu";
 }
 
