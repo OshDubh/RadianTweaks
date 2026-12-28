@@ -10,7 +10,7 @@ import SwiftUI
     private var parts: [NSRect] = []
     private var start: NSPoint?
     private var chosen: NSRect?  // what's lit up
-    private var resizing: (edges: Edges, original: NSRect, start: NSPoint, last: NSPoint)?
+    private var resizing: (edges: Edges, original: NSRect, start: NSPoint, last: NSPoint, hasMoved: Bool)?
     private var canvas: MarkupCanvas?
     private var bar: NSView?
     private var hint: NSView?
@@ -182,14 +182,17 @@ import SwiftUI
     }
 
     override func mouseDown(with event: NSEvent) {
-        canvas?.endTyping()
-        window?.makeFirstResponder(self)
         let place = convert(event.locationInWindow, from: nil)
         if let canvas {
             let edges = Edges.at(place, of: canvas.frame)
-            if edges.isEmpty { markup.select(at: nil) } else { resizing = (edges, canvas.frame, place, place) }
-            return
+            if !edges.isEmpty {
+                resizing = (edges, canvas.frame, place, place, false)
+                return canvas.keepTyping()
+            }
+            canvas.endTyping()
         }
+        window?.makeFirstResponder(self)
+        guard canvas == nil else { return markup.select(nil) }
         point(at: event.locationInWindow)
         start = place
     }
@@ -209,18 +212,25 @@ import SwiftUI
 
     /// Shift keeps the shape, Option the center. Keys go here during a drag, also one on the canvas.
     override func flagsChanged(with event: NSEvent) {
-        if resizing != nil { resize(event.modifierFlags) } else { canvas?.flagsChanged(with: event) }
+        if resizing != nil { resize(event.modifierFlags) } else { canvas?.keysChanged(event.modifierFlags) }
     }
 
     private func resize(_ keys: NSEvent.ModifierFlags) {
-        guard let (edges, original, start, last) = resizing, let canvas, last != start else { return }
+        guard let (edges, original, start, last, hasMoved) = resizing, last != start else { return }
         let (a, b) = edges.resize(original, x: last.x - start.x, y: last.y - start.y, keepsRatio: keys.contains(.shift), fromCenter: keys.contains(.option), within: area)
         let part = Mark.box(NSPoint(x: a.x.rounded(), y: a.y.rounded()), NSPoint(x: b.x.rounded(), y: b.y.rounded()))
+        markup.resize(to: part, isFirst: !hasMoved)
+        resizing?.hasMoved = true
+        show(part)
+        edges.cursor.set()  // moving views brings back the arrow
+    }
+
+    private func show(_ part: NSRect) {
         chosen = part
-        canvas.show(part)
+        canvas?.show(part)
         light(part, animated: false)
         placeBar()
-        edges.cursor.set()  // moving views brings back the arrow
+        window?.invalidateCursorRects(for: self)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -238,6 +248,7 @@ import SwiftUI
     private func choose(_ part: NSRect) {
         let canvas = MarkupCanvas(picture, size: pictureSize, part: part, markup: markup)
         self.canvas = canvas
+        markup.start(with: part)
         chosen = part
         hint?.removeFromSuperview()
         hint = nil
@@ -280,10 +291,11 @@ import SwiftUI
     }
 
     private func watchMarkup() {
-        withObservationTracking { _ = (markup.tool, markup.color, markup.marks, markup.selected) } onChange: { [weak self, weak canvas] in
+        withObservationTracking { _ = (markup.tool, markup.color, markup.marks, markup.selected, markup.area) } onChange: { [weak self, weak canvas] in
             DispatchQueue.main.async {
                 guard let self, let canvas, canvas === self.canvas else { return }
                 self.watchMarkup()
+                if canvas.frame != self.markup.area { self.show(self.markup.area) }  // undone
                 canvas.update()
             }
         }
@@ -358,10 +370,21 @@ import SwiftUI
     }
 
     private func handle(_ event: NSEvent, _ flags: NSEvent.ModifierFlags) -> Bool {
-        if canvas?.isTyping == true { return false }
         let key = event.charactersIgnoringModifiers?.lowercased()
+        if let canvas, canvas.isTyping {
+            switch (key, flags) {
+            case ("z", .command): canvas.undoTyping()
+            case ("z", [.command, .shift]): canvas.redoTyping()
+            case ("s", .command): save()
+            case ("c", .command) where !canvas.hasSelectedLetters: copyPicture()
+            default: return false
+            }
+            return true
+        }
         switch (event.keyCode, key, flags) {
-        case (53, _, _): if markup.selected != nil { markup.select(at: nil) } else { close() }
+        case (53, _, _):
+            if event.isARepeat { break }  // held a little long to finish a text, which isn't about the capture
+            if markup.selected != nil { markup.select(nil) } else { close() }
         case _ where canvas == nil: return false
         case (51, _, []), (117, _, []): markup.removeSelected()
         case (_, "c", .command): copyPicture()

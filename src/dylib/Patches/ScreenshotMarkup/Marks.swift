@@ -31,7 +31,7 @@ struct Mark {
     var color: NSColor
     var points: [NSPoint]
     var text = ""
-    private var scale: CGFloat = 1  // of the text
+    private(set) var scale: CGFloat = 1  // of the text
 
     init(tool: MarkTool, color: NSColor, points: [NSPoint], text: String = "") { (self.tool, self.color, self.points, self.text) = (tool, color, points, text) }
 
@@ -159,8 +159,10 @@ struct Mark {
     private(set) var color = 0
     private(set) var marks: [Mark] = []
     private(set) var selected: Int?
-    private var past: [[Mark]] = []
-    private var future: [[Mark]] = []
+    private(set) var area = NSRect.zero  // the captured part of the page
+    private var past: [State] = []
+    private var future: [State] = []
+    private typealias State = (marks: [Mark], area: NSRect)
 
     var canUndo: Bool { !past.isEmpty }
     var canRedo: Bool { !future.isEmpty }
@@ -174,6 +176,20 @@ struct Mark {
 
     func add(_ mark: Mark) { if !mark.isEmpty { change { $0.append(mark) } } }
 
+    /// A text that was typed, instead of the one it was before. Returns where it is, unless it's empty.
+    func put(_ mark: Mark, at index: Int?) -> Int? {
+        guard let index else {
+            add(mark)
+            return mark.isEmpty ? nil : marks.count - 1
+        }
+        if mark.isEmpty {
+            change { $0.remove(at: index) }
+            return nil
+        }
+        if mark.text != marks[index].text || mark.color != marks[index].color { change { $0[index] = mark } }
+        return index
+    }
+
     func removeSelected() {
         guard let selected else { return }
         self.selected = nil
@@ -181,9 +197,9 @@ struct Mark {
     }
 
     /// The one in front, by its line first, so one inside another can be reached.
-    func select(at point: NSPoint?) {
-        selected = point.flatMap { point in marks.lastIndex { $0.isOnLine(point) } ?? marks.lastIndex { $0.isInside(point) } }
-    }
+    func select(at point: NSPoint) { selected = marks.lastIndex { $0.isOnLine(point) } ?? marks.lastIndex { $0.isInside(point) } }
+    func select(_ index: Int?) { selected = index }
+    func text(at point: NSPoint) -> Int? { marks.lastIndex { $0.tool == .text && $0.isOnLine(point) } }
 
     /// While it's dragged, `isFirst` is set once, so all of that is undone at once.
     func replaceSelected(with mark: Mark, isFirst: Bool) {
@@ -192,26 +208,32 @@ struct Mark {
         marks[selected] = mark
     }
 
+    func start(with area: NSRect) { self.area = area }
+    func resize(to area: NSRect, isFirst: Bool) {
+        if isFirst { change { _ in } }
+        self.area = area
+    }
+
     func undo() { step(from: &past, to: &future) }
     func redo() { step(from: &future, to: &past) }
     func clear() { (marks, selected, past, future) = ([], nil, [], []) }
 
     private func change(_ change: (inout [Mark]) -> Void) {
-        past.append(marks)
+        past.append((marks, area))
         future = []
         change(&marks)
     }
 
-    private func step(from: inout [[Mark]], to: inout [[Mark]]) {
-        guard let marks = from.popLast() else { return }
-        to.append(self.marks)
-        (self.marks, selected) = (marks, nil)
+    private func step(from: inout [State], to: inout [State]) {
+        guard let state = from.popLast() else { return }
+        to.append((marks, area))
+        (marks, area, selected) = (state.marks, state.area, nil)
     }
 }
 
 /// The captured part of the page, to draw on. Its coordinates are those of the whole page, so what's drawn stays where it
 /// is when the part changes.
-final class MarkupCanvas: NSView, NSTextFieldDelegate {
+final class MarkupCanvas: NSView, NSTextViewDelegate {
     private let picture: CGImage  // of the whole page
     private let pageSize: NSSize
     private let markup: Markup
@@ -220,7 +242,9 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
     private var edges: Edges = []  // of that one, if it's being resized
     private var start = NSPoint.zero, last = NSPoint.zero
     private var hasMoved = false
-    private var field: NSTextField?
+    private var typing: NSTextView?
+    private var edited: Int?       // the text that was there before, if it's that one
+    private let undoer = UndoManager()
 
     init(_ picture: CGImage, size: NSSize, part: NSRect, markup: Markup) {
         self.picture = picture
@@ -258,8 +282,8 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
     override func draw(_ dirtyRect: NSRect) {
         drawResult()
         current?.draw()
-        guard let selected = markup.selected else { return }
-        let frame = NSBezierPath(roundedRect: markup.marks[selected].frame, xRadius: 4, yRadius: 4)
+        guard let around = typing?.frame.insetBy(dx: -6, dy: -6) ?? markup.selected.map({ markup.marks[$0].frame }) else { return }
+        let frame = NSBezierPath(roundedRect: around, xRadius: 4, yRadius: 4)
         frame.lineWidth = 1.5
         NSColor.controlAccentColor.setStroke()
         frame.stroke()
@@ -267,7 +291,7 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
 
     private func drawResult() {
         NSImage(cgImage: picture, size: pageSize).draw(in: NSRect(origin: .zero, size: pageSize), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-        for mark in markup.marks { mark.draw() }
+        for (index, mark) in markup.marks.enumerated() where index != edited { mark.draw() }
     }
 
     // MARK: Pointer
@@ -277,22 +301,28 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
 
     /// The markup has changed.
     func update() {
-        if markup.tool == .text { field?.textColor = color } else { endTyping() }
+        if markup.tool == .text { colorTyping() } else { endTyping() }
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
-        let wasTyping = isTyping, point = place(event)
+        let point = place(event)
         (start, last, hasMoved) = (point, point, false)
         endTyping()
         window?.makeFirstResponder(superview)
         switch markup.tool {
         case .select:
             edges = markup.selected.map { markup.marks[$0].edges(at: point) } ?? []
-            if edges.isEmpty { markup.select(at: point) }
+            if edges.isEmpty {
+                markup.select(at: point)
+                if event.clickCount == 2, markup.text(at: point) != nil {
+                    markup.use(.text)
+                    return type(at: point)
+                }
+            }
             original = markup.selected.map { markup.marks[$0] }
-        case .text: if !wasTyping { type(at: point) }  // a click beside a text only finishes it
+        case .text: type(at: point)
         default: current = Mark(tool: markup.tool, color: color, points: [point])
         }
         needsDisplay = true
@@ -303,8 +333,8 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
         drag(event.modifierFlags)
     }
 
-    /// Also when a key is pressed or let go meanwhile.
-    override func flagsChanged(with event: NSEvent) { if hasMoved, current?.tool != .pen { drag(event.modifierFlags) } }
+    /// A key was pressed or let go meanwhile.
+    func keysChanged(_ keys: NSEvent.ModifierFlags) { if hasMoved, current?.tool != .pen { drag(keys) } }
 
     private func drag(_ keys: NSEvent.ModifierFlags) {
         let shift = keys.contains(.shift), option = keys.contains(.option), x = last.x - start.x, y = last.y - start.y
@@ -327,38 +357,84 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
 
     // MARK: Text
 
-    var isTyping: Bool { field != nil }
+    var isTyping: Bool { typing != nil }
 
+    /// A new text, or the one that's there already.
     private func type(at point: NSPoint) {
-        let height = ceil(Mark.font.boundingRectForFont.height)
-        let field = NSTextField(frame: NSRect(x: point.x - 2, y: min(max(bounds.minY, point.y - height / 2), max(bounds.minY, bounds.maxY - height)), width: max(40, bounds.maxX - point.x), height: height))
-        field.font = Mark.font
-        field.textColor = color
-        field.isBordered = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.cell?.wraps = false
-        field.cell?.isScrollable = true
-        field.delegate = self
-        field.setAccessibilityLabel("Text")
-        self.field = field
-        addSubview(field)
-        window?.makeFirstResponder(field)
-    }
-
-    func endTyping() {
-        guard let field else { return }
-        self.field = nil
-        // A field puts its text 2 points in.
-        markup.add(Mark(tool: .text, color: field.textColor ?? color, points: [NSPoint(x: field.frame.minX + 2, y: field.frame.minY)], text: field.stringValue))
-        field.removeFromSuperview()
-        window?.makeFirstResponder(superview)
+        edited = markup.text(at: point)
+        let old = edited.map { markup.marks[$0] }, font = NSFont.systemFont(ofSize: Mark.font.pointSize * (old?.scale ?? 1), weight: .semibold)
+        if let old, let color = Mark.colors.firstIndex(where: { $0.color == old.color }) { markup.use(color: color) }
+        let view = NSTextView(usingTextLayoutManager: false), endless = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        view.delegate = self
+        view.isRichText = false
+        view.allowsUndo = true
+        view.enabledTextCheckingTypes = 0  // or it changes what people type
+        view.inlinePredictionType = .no
+        view.drawsBackground = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = false
+        view.textContainer?.size = endless
+        view.isHorizontallyResizable = true
+        view.maxSize = endless
+        view.font = font
+        view.string = old?.text ?? ""
+        view.setAccessibilityLabel("Text")
+        let height = NSLayoutManager().defaultLineHeight(for: font)
+        view.minSize = NSSize(width: 2, height: height)
+        view.setFrameOrigin(old?.box.origin ?? NSPoint(x: point.x, y: min(max(bounds.minY, point.y - height / 2), max(bounds.minY, bounds.maxY - height))))
+        typing = view
+        colorTyping()
+        view.sizeToFit()
+        addSubview(view)
+        window?.makeFirstResponder(view)
+        view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0))
         needsDisplay = true
     }
 
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    private func colorTyping() {
+        typing?.textColor = color
+        typing?.insertionPointColor = color
+        typing?.typingAttributes[.foregroundColor] = color
+    }
+
+    /// macOS gives the keyboard to what's clicked, also when that only resizes the capture.
+    func keepTyping() { if let typing { window?.makeFirstResponder(typing) } }
+
+    /// Returns where the text is then, if there's any.
+    @discardableResult func endTyping() -> Int? {
+        guard let view = typing else { return nil }
+        let index = edited
+        (typing, edited) = (nil, nil)
+        undoer.removeAllActions()
+        var mark = index.map { markup.marks[$0] } ?? Mark(tool: .text, color: color, points: [])
+        (mark.color, mark.points, mark.text) = (color, [view.frame.origin], view.string)
+        view.removeFromSuperview()
+        window?.makeFirstResponder(superview)
+        needsDisplay = true
+        return markup.put(mark, at: index)
+    }
+
+    /// While typing, undo is about the text.
+    func undoTyping() { undoer.undo() }
+    func redoTyping() { undoer.redo() }
+    func undoManager(for view: NSTextView) -> UndoManager? { undoer }
+    var hasSelectedLetters: Bool { (typing?.selectedRange().length ?? 0) > 0 }
+
+    /// Moves over at the right edge, so what's typed stays visible.
+    func textDidChange(_ notification: Notification) {
+        guard let typing else { return }
+        typing.sizeToFit()
+        if typing.frame.maxX > bounds.maxX - 8 { typing.setFrameOrigin(NSPoint(x: bounds.maxX - 8 - typing.frame.width, y: typing.frame.minY)) }
+        needsDisplay = true
+    }
+
+    /// Return and Escape finish it. It's selected then, to move or resize it.
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         guard selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-        endTyping()
+        let index = endTyping()
+        markup.use(.select)
+        markup.select(index)
         return true
     }
 
