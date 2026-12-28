@@ -1,6 +1,7 @@
 // Radian works out what its settings window shows inside withObservationTracking, from Apple's
 // Observation library, so that it can draw it again when something changes. RadianTweaks takes
-// the place of that function for Radian's own calls, and adds its own pages to the result.
+// the place of that function for Radian's own calls, and adds its own pages to the result. The
+// command bar works the same way, and Patches/BarCommands adds to that.
 #import "Settings/Settings.h"
 #import "RadianTweaks-Swift.h"
 #import <Carbon/Carbon.h>
@@ -72,9 +73,23 @@ static SWIFT void Apply(RESULT void *result, CONTEXT void *context) {
     if (sections && pages) [RTPage addToSections:sections pages:pages of:controller open:open resultType:render->type again:^{ render->apply(result, render->context); }];
 }
 
+typedef struct {
+    Body apply;
+    void *context;
+    const void *type;
+} Draw;
+
+static SWIFT void ApplyBar(RESULT void *result, CONTEXT void *context) {
+    Draw *draw = context;
+    draw->apply(result, draw->context);
+    [RTBarCommands add:result type:draw->type again:^{ draw->apply(result, draw->context); }];
+}
+
 static SWIFT void TrackHook(RESULT void *result, Body apply, void *context, const void *onChange, const void *onChangeContext, const void *type) {
     Render render = { apply, context, {}, NULL, type };
+    Draw draw = { apply, context, type };
     if (IsRender(context, &render)) Track(result, Apply, &render, onChange, onChangeContext, type);
+    else if ([RTBarCommands draws:type]) Track(result, ApplyBar, &draw, onChange, onChangeContext, type);
     else Track(result, apply, context, onChange, onChangeContext, type);
 }
 

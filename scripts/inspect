@@ -10,7 +10,7 @@
 #   click:<x>,<y>   clicks in the browser window; tap:<x>,<y> in Settings
 #   press:<x>,<y>   only holds the button down there, until release:<x>,<y>
 #   type:<text>     types into Settings; type:cmd-f is a shortcut
-#   keys:<text>     types into the browser window; keys:cmd-shift-2 is a shortcut, and <return>, <escape> and <delete> are keys
+#   keys:<text>     types into the browser window; keys:cmd-shift-2 is a shortcut, and <return>, <escape>, <delete>, <tab>, <up> and <down> are keys
 #   open:<urls>     opens pages
 #   film:<row>      switches to a row and records the animation
 #   browser:close   closes the browser window

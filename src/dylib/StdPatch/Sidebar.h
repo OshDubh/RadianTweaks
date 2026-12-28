@@ -6,6 +6,8 @@
 /// Clicks it: shows a tab, or opens or closes a folder.
 BOOL RTClickRow(NSView *row);
 
+/// A tab's menu, without showing it.
+NSMenu *RTMenuForTab(NSView *row);
 /// Picks from a tab's menu. `title` can be the start of it. NO if it isn't there or is off.
 BOOL RTPickForTab(NSView *row, NSString *title);
 /// Picks from the submenu that starts with `title`. It has to have exactly these titles, so the right one is picked

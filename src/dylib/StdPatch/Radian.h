@@ -20,6 +20,12 @@
 #define RTRadianSettingsScroll "SettingsScrollView"
 #define RTRadianSettingsPage "SettingsPageView"
 #define RTRadianSettingsSection "SettingsSectionView"
+#define RTRadianCommandBar "CommandBarView"
+#define RTRadianCommandBarOverlay "CommandBarOverlayView"
+#define RTRadianSearchField "StartPageSearchView"
+#define RTRadianSearchChip "SiteSearchChipView"
+#define RTRadianResultRow "OmniboxResultRowView"
+#define RTRadianFieldCoordinator "TrackedTextField.Coordinator"
 // Pops the video out when you switch apps.
 #define RTRadianVideoPopOut "AppSwitchPictureInPicture"
 // A tab's side of the browser engine.

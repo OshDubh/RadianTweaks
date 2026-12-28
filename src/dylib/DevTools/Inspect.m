@@ -210,7 +210,7 @@ static void Keys(NSString *text) {
     if ([text hasPrefix:@"shift-"]) flags |= NSEventModifierFlagShift, text = [text substringFromIndex:6];
     NSWindow *window = BrowserWindow();
     [window makeKeyWindow];
-    NSDictionary<NSString *, NSNumber *> *codes = @{ @"2" : @19, @"\r" : @36, @"\x1b" : @53, @"\x7f" : @51 };
+    NSDictionary<NSString *, NSNumber *> *codes = @{ @"2" : @19, @"\r" : @36, @"\x1b" : @53, @"\x7f" : @51, @"\t" : @48, @"\uF701" : @125, @"\uF700" : @126 };
     for (NSUInteger i = 0; i < text.length; i++) {
         NSString *key = [text substringWithRange:NSMakeRange(i, 1)];
         NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
@@ -289,8 +289,12 @@ __attribute__((constructor)) static void Inspect(void) {
         else if ([names.firstObject hasPrefix:@"click:"]) Click([names.firstObject substringFromIndex:6]);
         else if ([names.firstObject hasPrefix:@"press:"]) Mouse(BrowserWindow(), PlaceNamed([names.firstObject substringFromIndex:6]), NSEventTypeLeftMouseDown);
         else if ([names.firstObject hasPrefix:@"release:"]) Mouse(BrowserWindow(), PlaceNamed([names.firstObject substringFromIndex:8]), NSEventTypeLeftMouseUp);
-        else if ([names.firstObject hasPrefix:@"keys:"]) Keys([[[[names.firstObject substringFromIndex:5] stringByReplacingOccurrencesOfString:@"<return>" withString:@"\r"]
-            stringByReplacingOccurrencesOfString:@"<escape>" withString:@"\x1b"] stringByReplacingOccurrencesOfString:@"<delete>" withString:@"\x7f"]);
+        else if ([names.firstObject hasPrefix:@"keys:"]) {
+            NSString *keys = [names.firstObject substringFromIndex:5];
+            NSDictionary<NSString *, NSString *> *named = @{ @"<return>" : @"\r", @"<escape>" : @"\x1b", @"<delete>" : @"\x7f", @"<tab>" : @"\t", @"<down>" : @"\uF701", @"<up>" : @"\uF700" };
+            for (NSString *name in named) keys = [keys stringByReplacingOccurrencesOfString:name withString:named[name]];
+            Keys(keys);
+        }
         else if ([names.firstObject hasPrefix:@"wheel:"]) Wheel([names.firstObject substringFromIndex:6]);
         else if ([names.firstObject hasPrefix:@"list:"]) {
             for (NSView *list in RTViews(RTRadianTabListContent)) {

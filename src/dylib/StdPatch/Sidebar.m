@@ -55,11 +55,12 @@ static void Type(NSText *editor, NSString *name) {
     [editor doCommandBySelector:@selector(insertNewline:)];
 }
 
+NSMenu *RTMenuForTab(NSView *row) { return MenuFrom(^{ RightClick(row); }); }
 BOOL RTClickRow(NSView *row) { return [RTObject(row, "interaction") accessibilityPerformPress]; }
-BOOL RTPickForTab(NSView *row, NSString *title) { return Pick(Item(MenuFrom(^{ RightClick(row); }), title)); }
+BOOL RTPickForTab(NSView *row, NSString *title) { return Pick(Item(RTMenuForTab(row), title)); }
 
 BOOL RTPickFromListForTab(NSView *row, NSString *title, NSArray<NSString *> *titles, NSUInteger index) {
-    return PickFromList(Item(MenuFrom(^{ RightClick(row); }), title).submenu, titles, index);
+    return PickFromList(Item(RTMenuForTab(row), title).submenu, titles, index);
 }
 
 BOOL RTRenameTab(NSView *row, NSString *name) {

@@ -129,18 +129,23 @@ private struct LinkValue { var page: [String]; var detail: String? = nil }
         update()
     }
 
-    /// Has Radian work out again what its settings show.
-    static func update() { changes.count += 1 }
+    /// Has Radian work out again what its settings and command bar show.
+    @objc(redraw) static func update() { changes.count += 1 }
+
+    /// What's drawn now is drawn again after `update`.
+    static func follow() { _ = changes.count }
 
     /// Called with the arrays Radian just filled in and is about to show. Radian doesn't know our
     /// pages, so when one of those is to be shown it has gone back to its first page by now.
     /// `again` has it fill them in once more.
     @objc static func add(toSections sections: UnsafeMutableRawPointer, pages: UnsafeMutableRawPointer, of controller: NSObject,
                           open: [[String]], resultType: UnsafeRawPointer, again: () -> Void) {
-        _ = changes.count
+        follow()
         let shown = Value(array(of: pageType!), at: pages, in: controller), all = Value(sectionsType!, at: sections, in: controller)
         let canRepeat = resultType == unsafeBitCast(Void.self as Any.Type, to: UnsafeRawPointer.self)  // nothing to clean up in between
         if canRepeat { Search.show(open, in: shown, sidebar: all, of: controller, again: again) }
+
+        BarSource.add(to: shown)
 
         let list = all.elements
         guard let items = list.last?["items"], let template = items.elements.last else { return }

@@ -2,6 +2,7 @@
 #import "StdPatch/StdPatch.h"
 #import "SafeMode/SafeMode.h"
 #import "Updates/Updates.h"
+#import "StdPatch/Sidebar.h"
 #import "Patches/ScreenshotMarkup/Picture.h"
 #import "Patches/SwipeSpaces/SpaceDots.h"
 
