@@ -16,6 +16,8 @@ import SwiftUI
     private var hint: NSView?
     private let shareAnchor = NSView()
     private var focus: NSKeyValueObservation?
+    private var mouse: Any?
+    private var isPressed = false
 
     // MARK: Opening
 
@@ -83,7 +85,13 @@ import SwiftUI
         point(at: window?.mouseLocationOutsideOfEventStream)
         fade(self, from: 0, to: 1)
         focus = window?.observe(\.firstResponder) { [weak self] _, _ in DispatchQueue.main.async { self?.keepKeys() } }
+        // The last one that's added is asked first, so this is before Radian's.
+        mouse = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .pressure]) { [weak self] event in
+            self?.takeMouse(event) == true ? nil : event
+        }
     }
+
+    deinit { if let mouse { NSEvent.removeMonitor(mouse) } }
 
     required init?(coder: NSCoder) { nil }
     override var isFlipped: Bool { true }
@@ -157,6 +165,22 @@ import SwiftUI
         }
         outline.isHidden = rect == nil
         CATransaction.commit()
+    }
+
+    /// Radian looks out for presses on links, also when a capture is over them. It would keep the rest of the drag to
+    /// open a preview, so what's pressed here goes straight to the window.
+    private func takeMouse(_ event: NSEvent) -> Bool {
+        guard let window, event.window === window else { return false }
+        let isHere = isPressed && event.type != .leftMouseDown || window.contentView?.superview?.hitTest(event.locationInWindow)?.isDescendant(of: self) == true
+        switch event.type {
+        case .leftMouseDown: isPressed = isHere
+        case .pressure: break  // the first ones come before the press
+        default: guard isPressed else { return false }
+        }
+        guard isHere else { return false }
+        if event.type == .leftMouseUp { isPressed = false }
+        window.sendEvent(event)
+        return true
     }
 
     // MARK: Choosing
