@@ -1,0 +1,386 @@
+// What people draw on a capture. The view and the picture that's copied or saved are drawn by the same code.
+import AppKit
+
+enum MarkTool: String, CaseIterable {
+    case select = "Select", rectangle = "Rectangle", oval = "Oval", arrow = "Arrow", pen = "Pen", text = "Text"
+
+    var symbol: String {
+        switch self {
+        case .select: "cursorarrow"
+        case .rectangle: "rectangle"
+        case .oval: "circle"
+        case .arrow: "arrow.up.right"
+        case .pen: "scribble"
+        case .text: "textformat"
+        }
+    }
+
+    /// The first letter, or the one design tools use.
+    var key: String { self == .select ? "v" : rawValue.prefix(1).lowercased() }
+}
+
+struct Mark {
+    static let font = NSFont.systemFont(ofSize: 20, weight: .semibold)
+    static let colors: [(name: String, color: NSColor)] = [
+        ("Red", .init(srgbRed: 0.96, green: 0.22, blue: 0.2, alpha: 1)), ("Yellow", .init(srgbRed: 1, green: 0.8, blue: 0, alpha: 1)),
+        ("Green", .init(srgbRed: 0.16, green: 0.7, blue: 0.32, alpha: 1)), ("Blue", .init(srgbRed: 0.13, green: 0.47, blue: 0.98, alpha: 1)),
+        ("Black", .init(srgbRed: 0, green: 0, blue: 0, alpha: 1)), ("White", .init(srgbRed: 1, green: 1, blue: 1, alpha: 1)),
+    ]
+
+    let tool: MarkTool
+    var color: NSColor
+    var points: [NSPoint]
+    var text = ""
+    private var scale: CGFloat = 1  // of the text
+
+    init(tool: MarkTool, color: NSColor, points: [NSPoint], text: String = "") { (self.tool, self.color, self.points, self.text) = (tool, color, points, text) }
+
+    /// Too small to be on purpose. A click with the pen draws a dot.
+    var isEmpty: Bool {
+        switch tool {
+        case .pen: false
+        case .text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        default: hypot(end.x - start.x, end.y - start.y) < 4
+        }
+    }
+
+    private var start: NSPoint { points[0] }
+    private var end: NSPoint { points[points.count - 1] }
+    private var attributes: [NSAttributedString.Key: Any] { [.font: Self.font, .foregroundColor: color] }
+
+    /// Everything it covers, without the width of its line.
+    var box: NSRect {
+        if tool == .text {
+            let size = (text as NSString).size(withAttributes: attributes)
+            return NSRect(x: start.x, y: start.y, width: size.width * scale, height: size.height * scale)
+        }
+        return points.dropFirst().reduce(NSRect(origin: start, size: .zero)) { Self.box(NSPoint(x: min($0.minX, $1.x), y: min($0.minY, $1.y)), NSPoint(x: max($0.maxX, $1.x), y: max($0.maxY, $1.y))) }
+    }
+
+    static func box(_ a: NSPoint, _ b: NSPoint) -> NSRect { NSRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)) }
+
+    // MARK: Changing
+
+    /// Shift makes squares, circles, and arrows at whole angles. Option draws from the center.
+    mutating func drag(from start: NSPoint, to point: NSPoint, straight: Bool, fromCenter: Bool) {
+        if tool == .pen { return points.append(point) }
+        let x = point.x - start.x, y = point.y - start.y
+        var end = point
+        if straight, tool == .arrow {
+            let angle = (atan2(y, x) / (.pi / 4)).rounded() * .pi / 4, length = hypot(x, y)
+            end = NSPoint(x: start.x + cos(angle) * length, y: start.y + sin(angle) * length)
+        } else if straight {
+            let side = max(abs(x), abs(y))
+            end = NSPoint(x: start.x + (x < 0 ? -side : side), y: start.y + (y < 0 ? -side : side))
+        }
+        points = [fromCenter ? NSPoint(x: 2 * start.x - end.x, y: 2 * start.y - end.y) : start, end]
+    }
+
+    mutating func move(x: CGFloat, y: CGFloat) { points = points.map { NSPoint(x: $0.x + x, y: $0.y + y) } }
+
+    /// The frame around it when it's selected.
+    var frame: NSRect { box.insetBy(dx: -6, dy: -6) }
+
+    /// A dot has nothing to resize.
+    func edges(at point: NSPoint) -> Edges { box.size == .zero ? [] : Edges.at(point, of: frame) }
+
+    /// Letters keep their shape.
+    mutating func resize(_ edges: Edges, x: CGFloat, y: CGFloat, keepsRatio: Bool, fromCenter: Bool) {
+        let old = box, (a, b) = edges.resize(old, x: x, y: y, keepsRatio: keepsRatio || tool == .text, fromCenter: fromCenter)
+        if tool == .text {
+            let new = Self.box(a, b)
+            scale *= new.height / old.height
+            points = [new.origin]
+            return
+        }
+        // A level or upright line has no height or width to stretch, so one of its ends goes along.
+        let isFalling = edges.contains(.left) == edges.contains(.top)
+        points = points.map { point in
+            var x = (point.x - old.minX) / old.width, y = (point.y - old.minY) / old.height
+            if old.width == 0 { x = isFalling ? y : 1 - y }
+            if old.height == 0 { y = isFalling ? x : 1 - x }
+            return NSPoint(x: a.x + (b.x - a.x) * x, y: a.y + (b.y - a.y) * y)
+        }
+    }
+
+    // MARK: Drawing
+
+    private var path: NSBezierPath {
+        let path = NSBezierPath()
+        path.lineWidth = 4
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        switch tool {
+        case .select: break
+        case .rectangle, .oval:
+            // One without any width or height wouldn't be drawn at all.
+            let box = NSRect(origin: box.origin, size: NSSize(width: max(0.1, box.width), height: max(0.1, box.height)))
+            if tool == .oval { path.appendOval(in: box) } else { path.appendRoundedRect(box, xRadius: min(6, box.width / 2), yRadius: min(6, box.height / 2)) }
+        case .arrow:
+            let angle = atan2(end.y - start.y, end.x - start.x), head = min(18, max(10, hypot(end.x - start.x, end.y - start.y) * 0.4))
+            path.move(to: start)
+            path.line(to: end)
+            path.move(to: NSPoint(x: end.x - cos(angle - .pi / 5) * head, y: end.y - sin(angle - .pi / 5) * head))
+            path.line(to: end)
+            path.line(to: NSPoint(x: end.x - cos(angle + .pi / 5) * head, y: end.y - sin(angle + .pi / 5) * head))
+        case .pen:
+            // Rounds the corners between the places the pointer was seen.
+            path.move(to: start)
+            for (point, next) in zip(points, points.dropFirst()) { path.curve(to: NSPoint(x: (point.x + next.x) / 2, y: (point.y + next.y) / 2), controlPoint: point) }
+            path.line(to: end)
+        case .text: path.appendRect(box)
+        }
+        return path
+    }
+
+    /// Into a flipped context.
+    func draw() {
+        if tool == .text {
+            NSGraphicsContext.saveGraphicsState()
+            let place = NSAffineTransform()
+            place.translateX(by: start.x, yBy: start.y)
+            place.scale(by: scale)
+            place.concat()
+            (text as NSString).draw(at: .zero, withAttributes: attributes)
+            return NSGraphicsContext.restoreGraphicsState()
+        }
+        color.setStroke()
+        path.stroke()
+    }
+
+    func isOnLine(_ point: NSPoint) -> Bool {
+        tool == .text ? box.contains(point) : path.cgPath.copy(strokingWithWidth: 14, lineCap: .round, lineJoin: .round, miterLimit: 10).contains(point)
+    }
+    func isInside(_ point: NSPoint) -> Bool { (tool == .rectangle || tool == .oval) && path.contains(point) }
+}
+
+@Observable final class Markup {
+    private(set) var tool = MarkTool.rectangle
+    private(set) var color = 0
+    private(set) var marks: [Mark] = []
+    private(set) var selected: Int?
+    private var past: [[Mark]] = []
+    private var future: [[Mark]] = []
+
+    var canUndo: Bool { !past.isEmpty }
+    var canRedo: Bool { !future.isEmpty }
+
+    func use(_ tool: MarkTool) { (self.tool, selected) = (tool, nil) }
+
+    func use(color: Int) {
+        self.color = color
+        if let selected { change { $0[selected].color = Mark.colors[color].color } }
+    }
+
+    func add(_ mark: Mark) { if !mark.isEmpty { change { $0.append(mark) } } }
+
+    func removeSelected() {
+        guard let selected else { return }
+        self.selected = nil
+        change { $0.remove(at: selected) }
+    }
+
+    /// The one in front, by its line first, so one inside another can be reached.
+    func select(at point: NSPoint?) {
+        selected = point.flatMap { point in marks.lastIndex { $0.isOnLine(point) } ?? marks.lastIndex { $0.isInside(point) } }
+    }
+
+    /// While it's dragged, `isFirst` is set once, so all of that is undone at once.
+    func replaceSelected(with mark: Mark, isFirst: Bool) {
+        guard let selected else { return }
+        if isFirst { change { _ in } }
+        marks[selected] = mark
+    }
+
+    func undo() { step(from: &past, to: &future) }
+    func redo() { step(from: &future, to: &past) }
+    func clear() { (marks, selected, past, future) = ([], nil, [], []) }
+
+    private func change(_ change: (inout [Mark]) -> Void) {
+        past.append(marks)
+        future = []
+        change(&marks)
+    }
+
+    private func step(from: inout [[Mark]], to: inout [[Mark]]) {
+        guard let marks = from.popLast() else { return }
+        to.append(self.marks)
+        (self.marks, selected) = (marks, nil)
+    }
+}
+
+/// The captured part of the page, to draw on. Its coordinates are those of the whole page, so what's drawn stays where it
+/// is when the part changes.
+final class MarkupCanvas: NSView, NSTextFieldDelegate {
+    private let picture: CGImage  // of the whole page
+    private let pageSize: NSSize
+    private let markup: Markup
+    private var current: Mark?    // being drawn
+    private var original: Mark?   // the selected one, before it was dragged
+    private var edges: Edges = []  // of that one, if it's being resized
+    private var start = NSPoint.zero, last = NSPoint.zero
+    private var hasMoved = false
+    private var field: NSTextField?
+
+    init(_ picture: CGImage, size: NSSize, part: NSRect, markup: Markup) {
+        self.picture = picture
+        self.pageSize = size
+        self.markup = markup
+        super.init(frame: part)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        show(part)
+    }
+
+    func show(_ part: NSRect) {
+        frame = part
+        setBoundsOrigin(part.origin)
+        needsDisplay = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    /// The edges are the capture's, which resizes this.
+    override func hitTest(_ point: NSPoint) -> NSView? { Edges.at(point, of: frame).isEmpty ? super.hitTest(point) : nil }
+
+    override func resetCursorRects() {
+        let inner = bounds.insetBy(dx: Edges.inside, dy: Edges.inside), cursor: NSCursor = markup.tool == .text ? .iBeam : markup.tool == .select ? .arrow : .crosshair
+        if !edges.isEmpty { return addCursorRect(inner, cursor: edges.cursor) }
+        guard let selected = markup.selected.map({ markup.marks[$0] }) else { return addCursorRect(inner, cursor: cursor) }
+        addCursorRects(in: inner, around: selected.frame) { point in
+            let edges = selected.edges(at: point)
+            return edges.isEmpty ? cursor : edges.cursor
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawResult()
+        current?.draw()
+        guard let selected = markup.selected else { return }
+        let frame = NSBezierPath(roundedRect: markup.marks[selected].frame, xRadius: 4, yRadius: 4)
+        frame.lineWidth = 1.5
+        NSColor.controlAccentColor.setStroke()
+        frame.stroke()
+    }
+
+    private func drawResult() {
+        NSImage(cgImage: picture, size: pageSize).draw(in: NSRect(origin: .zero, size: pageSize), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+        for mark in markup.marks { mark.draw() }
+    }
+
+    // MARK: Pointer
+
+    private var color: NSColor { Mark.colors[markup.color].color }
+    private func place(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
+
+    /// The markup has changed.
+    func update() {
+        if markup.tool == .text { field?.textColor = color } else { endTyping() }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let wasTyping = isTyping, point = place(event)
+        (start, last, hasMoved) = (point, point, false)
+        endTyping()
+        window?.makeFirstResponder(superview)
+        switch markup.tool {
+        case .select:
+            edges = markup.selected.map { markup.marks[$0].edges(at: point) } ?? []
+            if edges.isEmpty { markup.select(at: point) }
+            original = markup.selected.map { markup.marks[$0] }
+        case .text: if !wasTyping { type(at: point) }  // a click beside a text only finishes it
+        default: current = Mark(tool: markup.tool, color: color, points: [point])
+        }
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        last = place(event)
+        drag(event.modifierFlags)
+    }
+
+    /// Also when a key is pressed or let go meanwhile.
+    override func flagsChanged(with event: NSEvent) { if hasMoved, current?.tool != .pen { drag(event.modifierFlags) } }
+
+    private func drag(_ keys: NSEvent.ModifierFlags) {
+        let shift = keys.contains(.shift), option = keys.contains(.option), x = last.x - start.x, y = last.y - start.y
+        current?.drag(from: start, to: last, straight: shift, fromCenter: option)
+        if var mark = original {
+            if edges.isEmpty { mark.move(x: x, y: y) } else { mark.resize(edges, x: x, y: y, keepsRatio: shift, fromCenter: option) }
+            markup.replaceSelected(with: mark, isFirst: !hasMoved)
+        }
+        if !edges.isEmpty { edges.cursor.set() }
+        hasMoved = true
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let current { markup.add(current) }
+        (current, original, edges, hasMoved) = (nil, nil, [], false)
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+
+    // MARK: Text
+
+    var isTyping: Bool { field != nil }
+
+    private func type(at point: NSPoint) {
+        let height = ceil(Mark.font.boundingRectForFont.height)
+        let field = NSTextField(frame: NSRect(x: point.x - 2, y: min(max(bounds.minY, point.y - height / 2), max(bounds.minY, bounds.maxY - height)), width: max(40, bounds.maxX - point.x), height: height))
+        field.font = Mark.font
+        field.textColor = color
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.delegate = self
+        field.setAccessibilityLabel("Text")
+        self.field = field
+        addSubview(field)
+        window?.makeFirstResponder(field)
+    }
+
+    func endTyping() {
+        guard let field else { return }
+        self.field = nil
+        // A field puts its text 2 points in.
+        markup.add(Mark(tool: .text, color: field.textColor ?? color, points: [NSPoint(x: field.frame.minX + 2, y: field.frame.minY)], text: field.stringValue))
+        field.removeFromSuperview()
+        window?.makeFirstResponder(superview)
+        needsDisplay = true
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        endTyping()
+        return true
+    }
+
+    // MARK: Result
+
+    /// As sharp as the page is on this screen.
+    func png() -> Data? {
+        endTyping()
+        let scale = CGFloat(picture.width) / pageSize.width, height = Int((bounds.height * scale).rounded())
+        guard let bitmap = CGContext(data: nil, width: Int((bounds.width * scale).rounded()), height: height, bitsPerComponent: 8, bytesPerRow: 0, space: picture.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        bitmap.translateBy(x: 0, y: CGFloat(height))
+        bitmap.scaleBy(x: scale, y: -scale)
+        bitmap.translateBy(x: -bounds.minX, y: -bounds.minY)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
+        drawResult()
+        NSGraphicsContext.restoreGraphicsState()
+        let data = NSMutableData()
+        guard let image = bitmap.makeImage(), let file = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
+        // Other apps then show it as large as it was here.
+        CGImageDestinationAddImage(file, image, [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale] as CFDictionary)
+        return CGImageDestinationFinalize(file) ? data as Data : nil
+    }
+}
