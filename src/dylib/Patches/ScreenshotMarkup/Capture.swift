@@ -15,6 +15,7 @@ import SwiftUI
     private var bar: NSView?
     private var hint: NSView?
     private let shareAnchor = NSView()
+    private var focus: NSKeyValueObservation?
 
     // MARK: Opening
 
@@ -81,6 +82,7 @@ import SwiftUI
         showHint()
         point(at: window?.mouseLocationOutsideOfEventStream)
         fade(self, from: 0, to: 1)
+        focus = window?.observe(\.firstResponder) { [weak self] _, _ in DispatchQueue.main.async { self?.keepKeys() } }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -211,8 +213,10 @@ import SwiftUI
     }
 
     /// Shift keeps the shape, Option the center. Keys go here during a drag, also one on the canvas.
-    override func flagsChanged(with event: NSEvent) {
-        if resizing != nil { resize(event.modifierFlags) } else { canvas?.keysChanged(event.modifierFlags) }
+    override func flagsChanged(with event: NSEvent) { keysChanged(event.modifierFlags) }
+
+    private func keysChanged(_ keys: NSEvent.ModifierFlags) {
+        if resizing != nil { resize(keys) } else { canvas?.keysChanged(keys) }
     }
 
     private func resize(_ keys: NSEvent.ModifierFlags) {
@@ -356,6 +360,16 @@ import SwiftUI
 
     // MARK: Keys
 
+    /// Takes the keyboard back from the page below. With the pointer over a link, Shift makes Radian get a preview of it
+    /// ready, and the page gets the keyboard when Radian drops that again.
+    private func keepKeys() {
+        guard focus != nil, let window, let container = superview, !isHiddenOrHasHiddenAncestor else { return }
+        let holder = window.firstResponder as? NSView
+        guard window.firstResponder === window || holder?.isDescendant(of: container) == true && holder?.isDescendant(of: self) == false else { return }
+        if let canvas, canvas.isTyping { canvas.keepTyping() } else { window.makeFirstResponder(self) }
+        keysChanged(NSEvent.modifierFlags)  // the page got that change
+    }
+
     /// Whether this was for a capture, or starts one.
     @objc static func handleKey(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
@@ -365,7 +379,9 @@ import SwiftUI
             if !event.isARepeat { toggle() }
             return true
         }
-        guard let capture = open(in: event.window), let focus = event.window?.firstResponder as? NSView, focus.isDescendant(of: capture) else { return false }
+        guard let capture = open(in: event.window) else { return false }
+        capture.keepKeys()
+        guard let focus = event.window?.firstResponder as? NSView, focus.isDescendant(of: capture) else { return false }
         return capture.handle(event, flags)
     }
 
@@ -403,6 +419,7 @@ import SwiftUI
 
     private func close() {
         Self.all.remove(self)
+        focus = nil
         // Typing goes to the page again.
         if let focus = window?.firstResponder as? NSView, focus.isDescendant(of: self), let page = superview?.subviews.first(where: { $0 !== self }) {
             window?.makeFirstResponder(Self.focusable(page))
