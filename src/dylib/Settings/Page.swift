@@ -9,13 +9,14 @@ import Observation
 struct Row {
     enum Control {
         case toggle(isOn: Bool, set: (Bool) -> Void)
-        case button(String, isDestructive: Bool = false, action: () -> Void)
+        case button(String, action: () -> Void)
+        case callToAction(orButton: String, action: () -> Void)
         case value(String)
         case link([String])
         case credit(String, image: String, url: String)
         case none
     }
-    var id: String, title: String, info: String? = nil, isEnabled = true, icon: String? = nil
+    var id: String, title: String, info: String? = nil, isEnabled = true, icon: String? = nil, symbol: String? = nil  // one of Radian's own icons
     var control: Control
 }
 
@@ -25,6 +26,7 @@ struct Card { var id: String, header: String? = nil, rows: [Row], footer: String
 // struct, because Swift changes their shape when it handles them generically.
 private struct ToggleValue { var isOn: Bool; var set: (Bool) -> Void }
 private struct ButtonValue { var title: String; var destructive = false; var action: () -> Void }
+private struct CallToActionValue { var destructive: Bool; var action: () -> Void }
 private struct CreditValue { var description: String?; var open: (() -> Void)? }
 private struct PortraitValue { var image: NSImage?; var name: String; var isPerson: Bool }
 private struct LinkValue { var page: [String]; var detail: String? = nil }
@@ -87,6 +89,9 @@ private struct LinkValue { var page: [String]; var detail: String? = nil }
         return Layout.enumCase("portrait", of: icon)?.type == (NSImage?, name: String, isPerson: Bool).self
             && fields.map(\.name) == ["description", "open"] && fields[0].type == String?.self && fields[1].type == (() -> Void)?.self
     }()
+
+    /// Whether a whole row can be a red button, like Reset Radian.
+    private static let hasCallToAction = controlType.flatMap { Layout.enumCase("callToAction", of: $0) }?.type == (destructive: Bool, action: () -> Void).self
 
     /// The classes of the arrays that hold the sidebar's sections and the open pages.
     @objc static let sectionsStorage: AnyClass = storage(sectionsType!)
@@ -166,6 +171,14 @@ private struct LinkValue { var page: [String]; var detail: String? = nil }
         if let name, let type = Layout.wrapped(icon.type), Layout.enumCase("box", of: type)?.type == String.self { icon.set(case: "box", name) }
     }
 
+    /// One of the icons Radian draws for its own settings, or none if it no longer has it.
+    private static func setSymbol(_ name: String, of value: Value) {
+        guard let icon = value["icon"], let type = Layout.wrapped(icon.type), let symbols = Layout.enumCase("settings", of: type)?.type,
+              Layout.cases(of: symbols).count <= 256, Layout.cases(of: symbols).allSatisfy({ $0.type == nil }),
+              let symbol = Layout.enumCase(name, of: symbols) else { return }
+        icon.set(case: "settings", UInt8(symbol.tag))  // enums without values are stored as their number
+    }
+
     /// A copy without anything that can be left out.
     static func blank(_ template: Value) -> Value {
         let value = Value(copying: template)
@@ -198,9 +211,13 @@ private struct LinkValue { var page: [String]; var detail: String? = nil }
         value["info"]!.set(row.info)
         value["isEnabled"]!.set(row.isEnabled)
         setIcon(row.icon, of: value)
+        if let symbol = row.symbol { setSymbol(symbol, of: value) }
         switch row.control {
         case .toggle(let isOn, let set): control.set(case: "toggle", ToggleValue(isOn: isOn, set: set))
-        case .button(let title, let isDestructive, let action): control.set(case: "button", ButtonValue(title: title, destructive: isDestructive, action: action))
+        case .button(let title, let action): control.set(case: "button", ButtonValue(title: title, action: action))
+        case .callToAction(let title, let action):
+            if hasCallToAction { control.set(case: "callToAction", CallToActionValue(destructive: true, action: action)) }
+            else { control.set(case: "button", ButtonValue(title: title, destructive: true, action: action)) }
         case .value(let text): control.set(case: "value", text)
         case .link(let page): control.set(case: "link", LinkValue(page: page))
         case .credit(let text, let image, let url):
@@ -213,7 +230,7 @@ private struct LinkValue { var page: [String]; var detail: String? = nil }
 
     private static var cards: [Card] { tweaks + [removal] + (hasCredits ? [thanks] : []) }
 
-    private static let removal = Card(id: "remove", rows: [Row(id: "remove", title: "Remove RadianTweaks", control: .button("Remove…", isDestructive: true, action: confirmRemoval))])
+    private static let removal = Card(id: "remove", rows: [Row(id: "remove", title: "Remove RadianTweaks…", control: .callToAction(orButton: "Remove…", action: confirmRemoval))])
 
     private static func confirmRemoval() {
         guard let window = RTViews(RTRadianSettingsSidebar).first?.window else { return }
@@ -225,9 +242,12 @@ private struct LinkValue { var page: [String]; var detail: String? = nil }
         alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { RTRemoveTweaks() } }
     }
 
+    /// Settings.m finds the row by this.
+    @objc static let creditTitle = "DiaTweaks"
+
     private static let thanks = Card(id: "thanks", header: "Special Thanks", rows: [
         // Radian has Dia's logo for importing from it.
-        Row(id: "diaTweaks", title: "DiaTweaks", control: .credit("JaceThings’ tweaks for Dia inspired these.", image: "Onboarding/Dia", url: "https://github.com/JaceThings/DiaTweaks")),
+        Row(id: "diaTweaks", title: creditTitle, control: .credit("JaceThings’ tweaks for Dia inspired these.", image: "Onboarding/Dia", url: "https://github.com/JaceThings/DiaTweaks")),
     ])
 
     private static var tweaks: [Card] {
@@ -262,17 +282,19 @@ private struct LinkValue { var page: [String]; var detail: String? = nil }
 
     private static var updates: [Row] {
         guard let version = RTInstalledVersion() else {
-            return [Row(id: "version", title: "RadianTweaks", control: .value("Built from source"))]
+            return [Row(id: "version", title: "Version", control: .value("Built from source"))]
         }
         // Always a button, like the one in About, so Radian animates its title when that changes.
-        let step = RTCurrentUpdateStep(), control: Row.Control = switch step {
+        let step = RTCurrentUpdateStep(), waiting = RTWaitingVersion(), control: Row.Control = switch step {
         case .checking: .button("Checking…") {}
         case .downloading: .button("Downloading…") {}
-        default: if let waiting = RTWaitingVersion() { .button("Relaunch for \(waiting)") { RTRelaunchToUpdate() } }
+        default: if let waiting { .button("Relaunch for \(waiting)") { RTRelaunchToUpdate() } }
             else { .button("Check Now") { RTCheckForUpdate() } }
         }
+        let isAvailable = waiting != nil || step == .downloading
         return [
-            Row(id: "version", title: "RadianTweaks \(version)", isEnabled: step == .none, control: control),
+            Row(id: "version", title: "Version", control: .value(version.hasPrefix("v") ? String(version.dropFirst()) : version)),
+            Row(id: "update", title: isAvailable ? "Update Available" : "Latest Update", isEnabled: step == .none, symbol: isAvailable ? "update" : "updateLatest", control: control),
             Row(id: "auto", title: "Update RadianTweaks Automatically", control: .toggle(isOn: RTAutoUpdate()) { RTSetAutoUpdate($0) }),
         ]
     }

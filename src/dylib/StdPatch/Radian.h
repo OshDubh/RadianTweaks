@@ -20,6 +20,7 @@
 #define RTRadianSettingsScroll "SettingsScrollView"
 #define RTRadianSettingsPage "SettingsPageView"
 #define RTRadianSettingsSection "SettingsSectionView"
+#define RTRadianSettingsCredit "SettingsCreditView"
 // Pops the video out when you switch apps.
 #define RTRadianVideoPopOut "AppSwitchPictureInPicture"
 // A tab's side of the browser engine.

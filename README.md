@@ -20,7 +20,7 @@ macOS can stop you at two points:
 - **“Possible malware, Paste blocked”** comes up for any command if you don't use Terminal much. It's a good warning to take seriously: [this is what the command runs](get.sh). If you trust it, choose **Paste Anyway**.
 - **Terminal would like to modify apps on your Mac.** Allow it, since that's how the tweaks get into Radian. If you said no, turn Terminal on in **System Settings > Privacy & Security > App Management**.
 
-To remove everything, choose **Remove** at the bottom of the Tweaks page.
+To remove everything, choose **Remove RadianTweaks** at the bottom of the Tweaks page.
 
 ## Passkeys
 
