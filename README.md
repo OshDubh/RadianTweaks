@@ -26,13 +26,13 @@ This also installs the other tweaks from RadianTweaks, which stay off unless you
 
 Press ⇧⌘2, or choose **File > Capture…**. Click a part of the page that lights up, or drag over any area.
 
-![Pressing Shift-Command-2, pointing at parts of a page, and clicking one to capture it](media/capture.webp)
+![Pressing Shift-Command-2 on the Wikipedia article about radians, pointing at parts of it, and clicking the diagram to capture it](media/capture.webp)
 
 ### Resize it
 
 Drag the edges or corners. Hold ⇧ to keep the proportions, ⌥ to resize from the center, or both. Everything you draw resizes the same way.
 
-![Dragging a corner of the capture, then again with Option and Shift held](media/resize.webp)
+![Dragging the left edge of the capture, then a corner with Option and Shift held, until only the diagram is left](media/resize.webp)
 
 ### Shapes and arrows
 
@@ -40,25 +40,25 @@ Press R for a rectangle, O for an oval and A for an arrow. ⇧R and ⇧O draw fi
 
 Clicking the button of the shape you're using switches between filled and outline. With a shape selected, its button changes that shape.
 
-![Drawing a rectangle, a circle, an arrow and a filled rectangle, then making the last one an outline](media/shapes.webp)
+![Drawing a rectangle around a word, a circle around the diagram, an arrow between them and a filled rectangle over a line, then making that one an outline](media/shapes.webp)
 
 ### Pen
 
 Press P to draw freely. Press it again to choose one of five widths.
 
-![Drawing a thin line, choosing the thickest pen and yellow, then drawing a thick line](media/pen.webp)
+![Underlining a sentence, then choosing the thickest pen and yellow and circling the diagram](media/pen.webp)
 
 ### Text
 
 Press T and click where it goes. Return finishes it, and Esc also selects it. With V, you can move or resize anything you drew, and double-click a text to change it.
 
-![Typing a text, moving it, and dragging its corner to make it larger](media/text.webp)
+![Typing “Nice angle! :3”, moving it, and dragging its corner to make it larger](media/text.webp)
 
 ### Any color
 
 After the six colors, there's a custom one with a picker and a hex code. While the picker is open, click anywhere on the page to use the color that's there. Changing the color also changes what's selected.
 
-![Choosing a color in the picker, then taking the orange of a sun from the page and drawing with it](media/colour.webp)
+![Choosing a color in the picker, then taking the blue of the circle from the page and drawing with it](media/colour.webp)
 
 ### Layers
 
@@ -70,7 +70,7 @@ After the six colors, there's a custom one with a picker and a hex code. While t
 
 ⌘Z and ⇧⌘Z undo and redo. ⌘C copies the picture and ⌘S saves it to Downloads, and both close the capture. The buttons also have **Share**, and **Retake** to choose another part of the page.
 
-![Undoing three shapes, redoing them, and copying the picture](media/finish.webp)
+![Undoing a rectangle, a circle and an arrow, redoing them, and copying the picture](media/finish.webp)
 
 ## Shortcuts
 
@@ -99,3 +99,5 @@ It's in [`src/dylib/Patches/ScreenshotMarkup`](src/dylib/Patches/ScreenshotMarku
 ## License
 
 [MIT](LICENSE), like RadianTweaks. The `radian` command that comes with it is under the [Apache License 2.0](radian-cli/LICENSE).
+
+The recordings show the Wikipedia article [Radian](https://en.wikipedia.org/wiki/Radian), by [its contributors](https://en.wikipedia.org/w/index.php?title=Radian&action=history), and are under the same license, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The diagram in it is by [Lucas Vieira](https://commons.wikimedia.org/wiki/File:Circle_radians.gif), in the public domain.
