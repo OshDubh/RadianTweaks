@@ -13,6 +13,8 @@ import SwiftUI
     private var resizing: (edges: Edges, original: NSRect, start: NSPoint, last: NSPoint, hasMoved: Bool)?
     private var canvas: MarkupCanvas?
     private var bar: NSView?
+    private var widths: NSView?
+    private var penX: CGFloat = 0  // of its button, in the bar
     private var hint: NSView?
     private let shareAnchor = NSView()
     private var focus: NSKeyValueObservation?
@@ -171,9 +173,12 @@ import SwiftUI
     /// open a preview, so what's pressed here goes straight to the window.
     private func takeMouse(_ event: NSEvent) -> Bool {
         guard let window, event.window === window else { return false }
-        let isHere = isPressed && event.type != .leftMouseDown || window.contentView?.superview?.hitTest(event.locationInWindow)?.isDescendant(of: self) == true
+        let hit = window.contentView?.superview?.hitTest(event.locationInWindow)
+        let isHere = isPressed && event.type != .leftMouseDown || hit?.isDescendant(of: self) == true
         switch event.type {
-        case .leftMouseDown: isPressed = isHere
+        case .leftMouseDown:
+            isPressed = isHere
+            if ![bar, widths].contains(where: { $0.map { hit?.isDescendant(of: $0) == true } == true }) { markup.isChoosingWidth = false }
         case .pressure: break  // the first ones come before the press
         default: guard isPressed else { return false }
         }
@@ -297,7 +302,7 @@ import SwiftUI
             retake: { [weak self] in self?.retake() }, share: { [weak self] in self?.share() },
             save: { [weak self] in self?.save() }, copy: { [weak self] in self?.copyPicture() }, close: { [weak self] in self?.close() })
         func make(narrow: Bool) -> NSView {
-            let host = CaptureHost(rootView: CaptureBar(markup: markup, isNarrow: narrow, actions: actions))
+            let host = CaptureHost(rootView: CaptureBar(markup: markup, isNarrow: narrow, actions: actions) { [weak self] in self?.penX = $0 })
             host.setFrameSize(host.fittingSize)
             return host
         }
@@ -316,14 +321,39 @@ import SwiftUI
         let y = below + size.height <= bounds.height - Self.margin ? below : above >= Self.margin ? above : bounds.height - Self.margin - size.height
         let x = max(Self.margin, min(chosen.midX - size.width / 2, bounds.width - Self.margin - size.width))
         bar.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
+        placeWidths()
+    }
+
+    private func showWidths() {
+        guard markup.showsWidths != (widths != nil) else { return }
+        if let old = widths {
+            widths = nil
+            return fade(old, from: 1, to: 0) { $0.removeFromSuperview() }
+        }
+        let new = CaptureHost(rootView: PenWidths(markup: markup))
+        new.setFrameSize(new.fittingSize)
+        widths = new
+        addSubview(new)
+        placeWidths()
+        fade(new, from: 0, to: 1)
+    }
+
+    /// At the pen's button, on the side of the bar where it doesn't cover what's captured, if there's room.
+    private func placeWidths() {
+        guard let bar, let widths, let chosen else { return }
+        let size = widths.frame.size, above = bar.frame.minY - 8 - size.height, below = bar.frame.maxY + 8
+        let fitsAbove = above >= Self.margin, fitsBelow = below + size.height <= bounds.height - Self.margin
+        let x = max(Self.margin, min(bar.frame.minX + penX - size.width / 2, bounds.width - Self.margin - size.width))
+        widths.setFrameOrigin(NSPoint(x: x.rounded(), y: fitsBelow && (bar.frame.midY > chosen.midY || !fitsAbove) ? below : above))
     }
 
     private func watchMarkup() {
-        withObservationTracking { _ = (markup.tool, markup.color, markup.marks, markup.selected, markup.area) } onChange: { [weak self, weak canvas] in
+        withObservationTracking { _ = (markup.tool, markup.color, markup.marks, markup.selected, markup.area, markup.showsWidths) } onChange: { [weak self, weak canvas] in
             DispatchQueue.main.async {
                 guard let self, let canvas, canvas === self.canvas else { return }
                 self.watchMarkup()
                 if canvas.frame != self.markup.area { self.show(self.markup.area) }  // undone
+                self.showWidths()
                 canvas.update()
             }
         }
@@ -338,7 +368,9 @@ import SwiftUI
         canvas?.endTyping()
         canvas?.removeFromSuperview()
         bar?.removeFromSuperview()
-        (canvas, bar, chosen) = (nil, nil, nil)
+        widths?.removeFromSuperview()
+        (canvas, bar, widths, chosen) = (nil, nil, nil, nil)
+        markup.isChoosingWidth = false
         markup.clear()
         light(nil, animated: false)
         window?.makeFirstResponder(self)
@@ -410,7 +442,8 @@ import SwiftUI
     }
 
     private func handle(_ event: NSEvent, _ flags: NSEvent.ModifierFlags) -> Bool {
-        let key = event.charactersIgnoringModifiers?.lowercased()
+        // Shift would make another character of a bracket.
+        let key = (flags == .shift ? event.characters(byApplyingModifiers: []) : event.charactersIgnoringModifiers)?.lowercased()
         if let canvas, canvas.isTyping {
             switch (key, flags) {
             case ("z", .command): canvas.undoTyping()
@@ -424,18 +457,19 @@ import SwiftUI
         switch (event.keyCode, key, flags) {
         case (53, _, _):
             if event.isARepeat { break }  // held a little long to finish a text, which isn't about the capture
-            if markup.selected != nil { markup.select(nil) } else { close() }
+            if markup.showsWidths { markup.isChoosingWidth = false } else if markup.selected != nil { markup.select(nil) } else { close() }
         case _ where canvas == nil: return false
         case (51, _, []), (117, _, []): markup.removeSelected()
-        case (_, "[", []): markup.moveSelected(forward: false)
-        case (_, "]", []): markup.moveSelected(forward: true)
+        case (_, "[", []), (_, "[", .shift): markup.moveSelected(forward: false, allTheWay: flags == .shift)
+        case (_, "]", []), (_, "]", .shift): markup.moveSelected(forward: true, allTheWay: flags == .shift)
         case (_, "c", .command): copyPicture()
         case (_, "s", .command): save()
         case (_, "z", .command): change { $0.undo() }
         case (_, "z", [.command, .shift]): change { $0.redo() }
-        case (_, _, []):
-            guard let tool = MarkTool.allCases.first(where: { $0.key == key }) else { return false }
-            markup.use(tool)
+        case (_, _, []), (_, _, .shift):
+            guard let tool = MarkTool.allCases.first(where: { $0.key == key }), tool.canBeFilled || flags == [] else { return false }
+            if event.isARepeat { break }
+            if tool.canBeFilled { markup.use(tool, isFilled: flags == .shift) } else { markup.press(tool) }
         default: return false
         }
         return true

@@ -9,6 +9,7 @@ struct CaptureBar: View {
     let markup: Markup
     let isNarrow: Bool
     let actions: CaptureActions
+    let penMoved: (CGFloat) -> Void
     @Namespace private var highlight
 
     var body: some View {
@@ -20,6 +21,7 @@ struct CaptureBar: View {
             }
         }
         .fixedSize()
+        .coordinateSpace(.named("bar"))
         .animation(Motion.animation, value: markup.tool)
     }
 
@@ -32,9 +34,10 @@ struct CaptureBar: View {
     @ViewBuilder private var tools: some View {
         ForEach(MarkTool.allCases, id: \.self) { tool in
             let isFilled = markup.filled.contains(tool)
-            CaptureButton(name: isFilled ? "Filled \(tool.rawValue)" : tool.rawValue, key: tool.key.uppercased(), symbol: isFilled ? tool.symbol + ".fill" : tool.symbol, isOn: markup.tool == tool) { markup.press(tool) }
+            CaptureButton(name: isFilled ? "Filled \(tool.rawValue)" : tool.rawValue, key: (isFilled ? "⇧" : "") + tool.key.uppercased(), symbol: isFilled ? tool.symbol + ".fill" : tool.symbol, isOn: markup.tool == tool) { markup.press(tool) }
                 // Like the one behind Radian's selected tab.
                 .background { if markup.tool == tool { Capsule().fill(.primary.opacity(0.24)).matchedGeometryEffect(id: "tool", in: highlight) } }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("bar")).midX } action: { if tool == .pen { penMoved($0) } }
         }
         divider
         ForEach(Mark.colors.indices, id: \.self) { index in
@@ -69,6 +72,38 @@ struct CaptureBar: View {
     }
 
     private var divider: some View { Divider().frame(height: 16).padding(.horizontal, 4) }
+}
+
+/// Like the pens on iOS, each shown as thick as it draws.
+struct PenWidths: View {
+    let markup: Markup
+    @Namespace private var highlight
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Mark.widths.indices, id: \.self) { index in
+                let (name, width) = Mark.widths[index], isOn = markup.width == index
+                Button { markup.use(width: index) } label: {
+                    Path { path in
+                        path.move(to: CGPoint(x: 11, y: 21))
+                        path.addLine(to: CGPoint(x: 21, y: 11))
+                    }
+                    .stroke(.primary, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .frame(width: 32, height: 32)
+                    .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .background { if isOn { Circle().fill(.primary.opacity(0.24)).matchedGeometryEffect(id: "width", in: highlight) } }
+                .help(name)
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .fixedSize()
+        .animation(Motion.animation, value: markup.width)
+    }
 }
 
 private struct CaptureButton: View {

@@ -29,8 +29,11 @@ struct Mark {
         ("Black", .init(srgbRed: 0, green: 0, blue: 0, alpha: 1)), ("White", .init(srgbRed: 1, green: 1, blue: 1, alpha: 1)),
     ]
 
+    static let widths: [(name: String, width: CGFloat)] = [("Thinnest", 2), ("Thin", 4), ("Medium", 7), ("Thick", 11), ("Thickest", 16)]
+
     let tool: MarkTool
     var color: NSColor
+    var width: CGFloat = 4  // of the line
     var points: [NSPoint]
     var text = ""
     var isFilled = false
@@ -82,7 +85,7 @@ struct Mark {
     mutating func move(x: CGFloat, y: CGFloat) { points = points.map { NSPoint(x: $0.x + x, y: $0.y + y) } }
 
     /// The frame around it when it's selected.
-    var frame: NSRect { box.insetBy(dx: -6, dy: -6) }
+    var frame: NSRect { box.insetBy(dx: -4 - width / 2, dy: -4 - width / 2) }
 
     /// A dot has nothing to resize.
     func edges(at point: NSPoint) -> Edges { box.size == .zero ? [] : Edges.at(point, of: frame) }
@@ -110,7 +113,7 @@ struct Mark {
 
     private var path: NSBezierPath {
         let path = NSBezierPath()
-        path.lineWidth = 4
+        path.lineWidth = width
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
         switch tool {
@@ -155,7 +158,7 @@ struct Mark {
     /// Also anywhere on a filled one.
     func isOnLine(_ point: NSPoint) -> Bool {
         if isFilled, isInside(point) { return true }
-        return tool == .text ? box.contains(point) : path.cgPath.copy(strokingWithWidth: 14, lineCap: .round, lineJoin: .round, miterLimit: 10).contains(point)
+        return tool == .text ? box.contains(point) : path.cgPath.copy(strokingWithWidth: width + 10, lineCap: .round, lineJoin: .round, miterLimit: 10).contains(point)
     }
     func isInside(_ point: NSPoint) -> Bool { tool.canBeFilled && path.contains(point) }
 
@@ -174,6 +177,8 @@ struct Mark {
     private(set) var tool = MarkTool.rectangle
     private(set) var color = 0
     private(set) var filled: Set<MarkTool> = []  // the shapes that are drawn filled
+    private(set) var width = 1  // of the pen
+    var isChoosingWidth = false
     private(set) var marks: [Mark] = []
     private(set) var selected: Int?
     private(set) var area = NSRect.zero  // the captured part of the page
@@ -184,14 +189,28 @@ struct Mark {
     var canUndo: Bool { !past.isEmpty }
     var canRedo: Bool { !future.isEmpty }
 
-    func use(_ tool: MarkTool) { (self.tool, selected) = (tool, nil) }
+    /// Whether it's in use, or what's selected was drawn with it.
+    private func isActive(_ tool: MarkTool) -> Bool { tool == self.tool || selected.map { marks[$0].tool } == tool }
+    var showsWidths: Bool { isChoosingWidth && isActive(.pen) }
 
-    /// The button of the shape that's in use or selected switches between filled and outline.
+    func use(_ tool: MarkTool) { (self.tool, selected, isChoosingWidth) = (tool, nil, false) }
+
+    func use(_ shape: MarkTool, isFilled: Bool) {
+        if isFilled { filled.insert(shape) } else { filled.remove(shape) }
+        use(shape)
+    }
+
+    /// Its button. Once it's active, a shape switches between filled and outline, and the pen shows its widths.
     func press(_ tool: MarkTool) {
-        let selected = selected.flatMap { marks[$0].tool == tool ? $0 : nil }
-        guard tool.canBeFilled, tool == self.tool || selected != nil else { return use(tool) }
+        guard isActive(tool), tool == .pen || tool.canBeFilled else { return use(tool) }
+        if tool == .pen { return isChoosingWidth.toggle() }
         filled.formSymmetricDifference([tool])
         if let selected { change { $0[selected].isFilled = filled.contains(tool) } }
+    }
+
+    func use(width: Int) {
+        self.width = width
+        if let selected, marks[selected].width != Mark.widths[width].width { change { $0[selected].width = Mark.widths[width].width } }
     }
 
     func use(color: Int) {
@@ -221,12 +240,12 @@ struct Mark {
         change { $0.remove(at: selected) }
     }
 
-    /// Past the next one it overlaps. The others don't matter, as that wouldn't change anything.
-    func moveSelected(forward: Bool) {
+    /// Past the next one it overlaps, as going past the others wouldn't change anything, or past all of them.
+    func moveSelected(forward: Bool, allTheWay: Bool) {
         guard let selected else { return }
         let mark = marks[selected]
-        let next = forward ? marks.indices.first { $0 > selected && marks[$0].overlaps(mark) } : marks.indices.last { $0 < selected && marks[$0].overlaps(mark) }
-        guard let next else { return }
+        let next = allTheWay ? (forward ? marks.count - 1 : 0) : forward ? marks.indices.first { $0 > selected && marks[$0].overlaps(mark) } : marks.indices.last { $0 < selected && marks[$0].overlaps(mark) }
+        guard let next, next != selected else { return }
         change { $0.insert($0.remove(at: selected), at: next) }
         self.selected = next
     }
@@ -240,6 +259,7 @@ struct Mark {
         guard let mark = index.map({ marks[$0] }) else { return }
         color = Mark.colors.firstIndex { $0.color == mark.color } ?? color
         if mark.isFilled { filled.insert(mark.tool) } else { filled.remove(mark.tool) }
+        if mark.tool == .pen { width = Mark.widths.firstIndex { $0.width == mark.width } ?? width }
     }
 
     /// Not one that's behind a filled shape.
@@ -372,6 +392,7 @@ final class MarkupCanvas: NSView, NSTextViewDelegate {
         default:
             current = Mark(tool: markup.tool, color: color, points: [point])
             current?.isFilled = markup.filled.contains(markup.tool)
+            if markup.tool == .pen { current?.width = Mark.widths[markup.width].width }
         }
         needsDisplay = true
     }
