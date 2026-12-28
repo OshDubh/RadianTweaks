@@ -10,13 +10,14 @@
 #   click:<x>,<y>   clicks in the browser window; tap:<x>,<y> in Settings
 #   press:<x>,<y>   only holds the button down there, until release:<x>,<y>
 #   type:<text>     types into Settings; type:cmd-f is a shortcut
+#   keys:<text>     types into the browser window; keys:cmd-shift-2 is a shortcut, and <return>, <escape> and <delete> are keys
 #   open:<urls>     opens pages
 #   film:<row>      switches to a row and records the animation
 #   browser:close   closes the browser window
 #   app:leave       makes Radian think you went to another app, until app:return
 #   key:up key:down key:return key:escape window:close appearance scroll:<points>
 #   menu:<title>    chooses a menu item
-#   drag:A>C+10     drags tab A to 10 points below the middle of tab C
+#   drag:A>C+10     drags tab A to 10 points below the middle of tab C; drag:shift-alt-80,200>90,300 holds keys
 #   tabs            saves the order of the tabs in <name>.txt
 # It runs behind the desktop, so you can keep using your Mac.
 # KEEP=1 keeps the switches from the last time.

@@ -203,8 +203,28 @@ static void Type(NSWindow *window, NSString *text) {
     }
 }
 
-/// From one place to the next, "a>b>c", and lets go at the last one.
+/// Types into the browser window. "cmd-" and "shift-" can be in front of a single character.
+static void Keys(NSString *text) {
+    NSEventModifierFlags flags = 0;
+    if ([text hasPrefix:@"cmd-"]) flags |= NSEventModifierFlagCommand, text = [text substringFromIndex:4];
+    if ([text hasPrefix:@"shift-"]) flags |= NSEventModifierFlagShift, text = [text substringFromIndex:6];
+    NSWindow *window = BrowserWindow();
+    [window makeKeyWindow];
+    NSDictionary<NSString *, NSNumber *> *codes = @{ @"2" : @19, @"\r" : @36, @"\x1b" : @53, @"\x7f" : @51 };
+    for (NSUInteger i = 0; i < text.length; i++) {
+        NSString *key = [text substringWithRange:NSMakeRange(i, 1)];
+        NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:window.windowNumber context:nil characters:key charactersIgnoringModifiers:key isARepeat:NO keyCode:codes[key].unsignedShortValue];
+        // macOS doesn't pass on typing to an app that isn't in front.
+        if (!flags && [window.firstResponder isKindOfClass:NSText.class]) [window sendEvent:event]; else [NSApp postEvent:event atStart:NO];
+    }
+}
+
+/// From one place to the next, "a>b>c", and lets go at the last one. "shift-" and "alt-" in front hold those keys.
 static void Drag(NSString *places) {
+    NSEventModifierFlags flags = 0;
+    if ([places hasPrefix:@"shift-"]) flags |= NSEventModifierFlagShift, places = [places substringFromIndex:6];
+    if ([places hasPrefix:@"alt-"]) flags |= NSEventModifierFlagOption, places = [places substringFromIndex:4];
     NSWindow *window = BrowserWindow();
     NSMutableArray<NSValue *> *path = [NSMutableArray array];
     NSPoint last = NSZeroPoint;
@@ -219,7 +239,7 @@ static void Drag(NSString *places) {
     NSTimer *timer = [NSTimer timerWithTimeInterval:1 / 60.0 repeats:YES block:^(NSTimer *timer) {
         BOOL up = step >= path.count + 20;  // rests before letting go
         if (step == 0 || step < path.count || up)
-            [NSApp postEvent:[NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : step ? NSEventTypeLeftMouseDragged : NSEventTypeLeftMouseDown location:path[MIN(step, path.count - 1)].pointValue modifierFlags:0
+            [NSApp postEvent:[NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : step ? NSEventTypeLeftMouseDragged : NSEventTypeLeftMouseDown location:path[MIN(step, path.count - 1)].pointValue modifierFlags:flags
                 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:up ? 0 : 1] atStart:NO];
         if (up) [timer invalidate];
         step++;
@@ -269,6 +289,8 @@ __attribute__((constructor)) static void Inspect(void) {
         else if ([names.firstObject hasPrefix:@"click:"]) Click([names.firstObject substringFromIndex:6]);
         else if ([names.firstObject hasPrefix:@"press:"]) Mouse(BrowserWindow(), PlaceNamed([names.firstObject substringFromIndex:6]), NSEventTypeLeftMouseDown);
         else if ([names.firstObject hasPrefix:@"release:"]) Mouse(BrowserWindow(), PlaceNamed([names.firstObject substringFromIndex:8]), NSEventTypeLeftMouseUp);
+        else if ([names.firstObject hasPrefix:@"keys:"]) Keys([[[[names.firstObject substringFromIndex:5] stringByReplacingOccurrencesOfString:@"<return>" withString:@"\r"]
+            stringByReplacingOccurrencesOfString:@"<escape>" withString:@"\x1b"] stringByReplacingOccurrencesOfString:@"<delete>" withString:@"\x7f"]);
         else if ([names.firstObject hasPrefix:@"wheel:"]) Wheel([names.firstObject substringFromIndex:6]);
         else if ([names.firstObject hasPrefix:@"list:"]) {
             for (NSView *list in RTViews(RTRadianTabListContent)) {
