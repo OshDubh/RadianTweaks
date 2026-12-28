@@ -31,7 +31,8 @@ struct CaptureBar: View {
 
     @ViewBuilder private var tools: some View {
         ForEach(MarkTool.allCases, id: \.self) { tool in
-            CaptureButton(name: tool.rawValue, key: tool.key.uppercased(), symbol: tool.symbol, isOn: markup.tool == tool) { markup.use(tool) }
+            let isFilled = markup.filled.contains(tool)
+            CaptureButton(name: isFilled ? "Filled \(tool.rawValue)" : tool.rawValue, key: tool.key.uppercased(), symbol: isFilled ? tool.symbol + ".fill" : tool.symbol, isOn: markup.tool == tool) { markup.press(tool) }
                 // Like the one behind Radian's selected tab.
                 .background { if markup.tool == tool { Capsule().fill(.primary.opacity(0.24)).matchedGeometryEffect(id: "tool", in: highlight) } }
         }

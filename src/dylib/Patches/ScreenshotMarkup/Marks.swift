@@ -15,6 +15,8 @@ enum MarkTool: String, CaseIterable {
         }
     }
 
+    var canBeFilled: Bool { self == .rectangle || self == .oval }
+
     /// The first letter, or the one design tools use.
     var key: String { self == .select ? "v" : rawValue.prefix(1).lowercased() }
 }
@@ -31,6 +33,7 @@ struct Mark {
     var color: NSColor
     var points: [NSPoint]
     var text = ""
+    var isFilled = false
     private(set) var scale: CGFloat = 1  // of the text
 
     init(tool: MarkTool, color: NSColor, points: [NSPoint], text: String = "") { (self.tool, self.color, self.points, self.text) = (tool, color, points, text) }
@@ -144,19 +147,23 @@ struct Mark {
             (text as NSString).draw(at: .zero, withAttributes: attributes)
             return NSGraphicsContext.restoreGraphicsState()
         }
-        color.setStroke()
+        color.set()
         path.stroke()
+        if isFilled { path.fill() }
     }
 
+    /// Also anywhere on a filled one.
     func isOnLine(_ point: NSPoint) -> Bool {
-        tool == .text ? box.contains(point) : path.cgPath.copy(strokingWithWidth: 14, lineCap: .round, lineJoin: .round, miterLimit: 10).contains(point)
+        if isFilled, isInside(point) { return true }
+        return tool == .text ? box.contains(point) : path.cgPath.copy(strokingWithWidth: 14, lineCap: .round, lineJoin: .round, miterLimit: 10).contains(point)
     }
-    func isInside(_ point: NSPoint) -> Bool { (tool == .rectangle || tool == .oval) && path.contains(point) }
+    func isInside(_ point: NSPoint) -> Bool { tool.canBeFilled && path.contains(point) }
 }
 
 @Observable final class Markup {
     private(set) var tool = MarkTool.rectangle
     private(set) var color = 0
+    private(set) var filled: Set<MarkTool> = []  // the shapes that are drawn filled
     private(set) var marks: [Mark] = []
     private(set) var selected: Int?
     private(set) var area = NSRect.zero  // the captured part of the page
@@ -168,6 +175,14 @@ struct Mark {
     var canRedo: Bool { !future.isEmpty }
 
     func use(_ tool: MarkTool) { (self.tool, selected) = (tool, nil) }
+
+    /// The button of the shape that's in use or selected switches between filled and outline.
+    func press(_ tool: MarkTool) {
+        let selected = selected.flatMap { marks[$0].tool == tool ? $0 : nil }
+        guard tool.canBeFilled, tool == self.tool || selected != nil else { return use(tool) }
+        filled.formSymmetricDifference([tool])
+        if let selected { change { $0[selected].isFilled = filled.contains(tool) } }
+    }
 
     func use(color: Int) {
         self.color = color
@@ -197,9 +212,20 @@ struct Mark {
     }
 
     /// The one in front, by its line first, so one inside another can be reached.
-    func select(at point: NSPoint) { selected = marks.lastIndex { $0.isOnLine(point) } ?? marks.lastIndex { $0.isInside(point) } }
-    func select(_ index: Int?) { selected = index }
-    func text(at point: NSPoint) -> Int? { marks.lastIndex { $0.tool == .text && $0.isOnLine(point) } }
+    func select(at point: NSPoint) { select(marks.lastIndex { $0.isOnLine(point) } ?? marks.lastIndex { $0.isInside(point) }) }
+
+    /// The buttons then show how it looks, and the next one looks the same.
+    func select(_ index: Int?) {
+        selected = index
+        guard let mark = index.map({ marks[$0] }) else { return }
+        color = Mark.colors.firstIndex { $0.color == mark.color } ?? color
+        if mark.isFilled { filled.insert(mark.tool) } else { filled.remove(mark.tool) }
+    }
+
+    /// Not one that's behind a filled shape.
+    func text(at point: NSPoint) -> Int? {
+        marks.lastIndex { ($0.tool == .text || $0.isFilled) && $0.isOnLine(point) }.flatMap { marks[$0].tool == .text ? $0 : nil }
+    }
 
     /// While it's dragged, `isFirst` is set once, so all of that is undone at once.
     func replaceSelected(with mark: Mark, isFirst: Bool) {
@@ -323,7 +349,9 @@ final class MarkupCanvas: NSView, NSTextViewDelegate {
             }
             original = markup.selected.map { markup.marks[$0] }
         case .text: type(at: point)
-        default: current = Mark(tool: markup.tool, color: color, points: [point])
+        default:
+            current = Mark(tool: markup.tool, color: color, points: [point])
+            current?.isFilled = markup.filled.contains(markup.tool)
         }
         needsDisplay = true
     }
@@ -429,12 +457,16 @@ final class MarkupCanvas: NSView, NSTextViewDelegate {
         needsDisplay = true
     }
 
-    /// Return and Escape finish it. It's selected then, to move or resize it.
+    /// Return finishes it, and the next click starts another. Escape also selects it, to move or resize it.
     func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-        let index = endTyping()
-        markup.use(.select)
-        markup.select(index)
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): endTyping()
+        case #selector(NSResponder.cancelOperation(_:)):
+            let index = endTyping()
+            markup.use(.select)
+            markup.select(index)
+        default: return false
+        }
         return true
     }
 
