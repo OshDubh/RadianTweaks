@@ -1,5 +1,7 @@
 Screenshot + markup tool for Radian, blending iOS's screenshot markup and Arc's. 
 
+Also runs menu commands from the command bar, like Arc.
+
 ## Features
 ### Capture part of a page
 `⇧⌘2` or `File > Capture...`. Element based select / click + drag.
@@ -41,6 +43,19 @@ Six standard colours + a colour picker. While the picker is active, click anywhe
 ### Undo, copy, save and share
 `⌘Z` and `⇧⌘Z` undo and redo. `⌘C` to copy the picture and `⌘S` to save it to Downloads, and both close the capture. The buttons also have **Share**, and **Retake** to choose another part of the page.
 ![Undoing a rectangle, a circle and an arrow, redoing them, and copying the picture](media/finish.webp)
+
+## Command bar
+### Menu commands
+`⌘T` or `⌘L`, type part of a command's name and press `Enter`. Works for what's in the menus, the tab's right click menu, your Spaces and folders. The ones you use most come first.
+
+`Tab` in an empty bar (or `/` then space) only lists commands. Turn them off or move them in `Settings > Search`.
+
+![Typing “capt” in the command bar to start a capture, then pressing Tab to list only commands and zooming in](media/commands.webp)
+
+### Website searches
+Searching one website looks like it does in Arc, in the website's colour.
+
+![Typing “youtu” and pressing Tab to search YouTube for funny cats](media/search.webp)
 
 ## Shortcuts
 
