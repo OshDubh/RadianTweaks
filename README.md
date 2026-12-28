@@ -1,102 +1,68 @@
-# RadianTweaks
+# Screenshot markup for Radian
 
-Small tweaks for [Radian](https://radian.to), with a page of their own in its settings.
+Capture part of a page in [Radian](https://radian.to), draw on it, then copy, save or share it. Inspired by Arc's Capture.
 
-Unofficial, and not affiliated with Lustral Studio. Needs Apple silicon and macOS 27.
+It's a tweak called **Capture and Mark Up**, built on [RadianTweaks](https://github.com/super-original/RadianTweaks). Unofficial, and not affiliated with Lustral Studio. Needs Apple silicon and macOS 27.
 
 ## Install
 
-1. Install Radian and open it once.
-2. Open **Terminal** (press ⌘Space and type its name), paste this and press Return:
-
-   ```sh
-   curl -fsSL https://raw.githubusercontent.com/super-original/RadianTweaks/main/get.sh | sh
-   ```
-
-Radian closes and opens again on its new Tweaks page, in **Radian > Settings > Tweaks**. Every tweak starts off.
-
-macOS can stop you at two points:
-
-- **“Possible malware, Paste blocked”** comes up for any command if you don't use Terminal much. It's a good warning to take seriously: [this is what the command runs](get.sh). If you trust it, choose **Paste Anyway**.
-- **Terminal would like to modify apps on your Mac.** Allow it, since that's how the tweaks get into Radian. If you said no, turn Terminal on in **System Settings > Privacy & Security > App Management**.
-
-To remove everything, choose **Remove** at the bottom of the Tweaks page.
-
-## Passkeys
-
-Apple only lets browsers it has approved use passkeys, and Radian isn't one yet. With **Passkeys** on, a small Safari window asks for them instead, with your passkeys from Apple Passwords. If Safari wasn't open, it closes again afterwards.
-
-It needs two things turned on, and tells you if one is missing:
-
-- **Allow JavaScript from Apple Events**, in Safari's settings under **Developer**. That tab shows up after you turn on **Advanced > Show features for web developers**. Any app you allow to control Safari can then run scripts on its pages.
-- Permission to control Safari, which macOS asks for the first time. It calls RadianTweaks `safari-passkey`. If you said no, turn it on in **System Settings > Privacy & Security > Automation**.
-
-Suggesting passkeys while you type in a field, and passkeys in a frame inside another site, don't work. If you have an extension that does the same thing, turn it off.
-
-## Command Line
-
-With **Command Line** on, agents and scripts on your Mac can use Radian with the `radian` command: read and fill in pages in background tabs, with the sites you're signed in to, and organize tabs, folders and spaces.
+Install Radian and open it once. You also need Apple's developer tools (`xcode-select --install`). Then run this in Terminal:
 
 ```sh
-radian open example.com --read
-radian tabs
-radian skills install   # teaches your agents the command
-radian --help
-```
-
-It's a trimmed copy of [Ardia's command line tool](https://github.com/ardia-browser/plugins), made to work with Radian. Some things have other names: a group is a folder of saved tabs, and a profile is a space.
-
-While it's on, any program running as you can see and change every page you're signed in to. Web pages, other people on your Mac and other computers can't get in, and private windows are left out.
-
-**Keep Agents in Their Own Folder** limits that to tabs agents opened. Those go in an Agents folder, and closed ones don't pile up in it. Your other tabs, history and pinned tabs, and Radian's menus are off limits. Drag a tab out of the folder to keep it for yourself. It stops agents that use the `radian` command from getting into your tabs, but their own tabs are signed in to the same sites, and it's no protection from a malicious program on your Mac.
-
-## The `radiantweaks` command
-
-The same switches, for your terminal. Changes show up in Radian straight away. If it isn't found, add `~/.local/bin` to your `PATH`.
-
-| Command | What it does |
-|---|---|
-| `radiantweaks list` | Shows the tweaks and which are on |
-| `radiantweaks on "Hide Add Tab Button"` | Turns tweaks on. `off` and `toggle` work the same way |
-| `radiantweaks pause`, `resume` | Turns every tweak off, and back on |
-| `radiantweaks export tweaks.json`, `import` | Saves which tweaks are on, and loads them again |
-| `radiantweaks status`, `doctor` | Shows what's installed, and fixes it |
-| `radiantweaks update` | Installs the latest RadianTweaks |
-| `radiantweaks update-radian` | Updates Radian |
-| `radiantweaks restore` | Puts the original Radian back. `--purge` deletes RadianTweaks too |
-
-## Updating
-
-**Radian** updates like it always does, and the tweaks are in the new version when it opens. If a future Radian can't update with tweaks in it, **Settings > Tweaks** has a button that opens the original to update, then puts the tweaks back.
-
-**RadianTweaks** updates by itself when Radian quits. To get a new one right away, use **Check Now** in **Settings > Tweaks**. To turn automatic updates off, use **Update RadianTweaks Automatically** there.
-
-## If something goes wrong
-
-If Radian crashes twice in a row, the next launch has every tweak off. Turn them back on in **Settings > Tweaks**. If it still crashes, RadianTweaks leaves itself out completely.
-
-If an update changes something a tweak needs, that tweak turns itself off and says so in Settings.
-
-If the Tweaks page is gone, run the line from [Install](#install) again. Your choices are kept.
-
-## Building it yourself
-
-This needs Apple's developer tools (`xcode-select --install`), and [Rust](https://rustup.rs) for the `radiantweaks` command:
-
-```sh
-git clone https://github.com/super-original/RadianTweaks.git
+git clone https://github.com/OshDubh/RadianTweaks.git
 cd RadianTweaks
 ./install.sh
 ```
 
-Then quit and reopen Radian. It doesn't update by itself this way: run `git pull && ./install.sh` in that folder, or the line from [Install](#install) to switch to releases.
+Quit and reopen Radian, then turn on **Capture and Mark Up** in **Radian > Settings > Tweaks**.
 
-## What it changes
+If macOS asks whether Terminal can modify apps, allow it, since that's how the tweak gets into Radian. To update, run `git pull && ./install.sh` in that folder. The installer in the original RadianTweaks doesn't have this tweak, and replaces this version.
 
-Radian's copy of the Sparkle framework gets one extra line that loads the add-on, and a signature made on your Mac. Radian's own executable isn't touched, so your access and iCloud keep working. The original framework, the add-on and a log are in `~/Library/Application Support/RadianTweaks`.
+This also installs the other tweaks from RadianTweaks, which stay off unless you turn them on. [Its readme](https://github.com/super-original/RadianTweaks#readme) covers those, what it changes in Radian, and what to do if something goes wrong. To remove everything, choose **Remove** at the bottom of the Tweaks page.
 
-The add-on runs inside your browser with everything Radian is allowed to do, like using your camera, microphone and iCloud. Any software running as you could replace it. Only install it if you're fine with that.
+## Capture
+
+Press ⇧⌘2, or choose **File > Capture…**. Click a part of the page that lights up, or drag over any area.
+
+Drag the edges or corners to resize it afterwards. Hold ⇧ to keep its proportions, ⌥ to resize from the center, or both.
+
+## Draw
+
+| Key | Tool |
+|---|---|
+| V | Select, move and resize what you drew |
+| R, ⇧R | Rectangle, filled rectangle |
+| O, ⇧O | Oval, filled oval |
+| A | Arrow |
+| P | Pen. Press it again to choose one of five widths |
+| T | Text |
+
+Clicking the button of the shape you're using switches between filled and outline. With a shape selected, its button changes that shape.
+
+While you draw a shape, ⇧ makes it a square or circle, or keeps an arrow at a whole angle. ⌥ draws from the center.
+
+## Colors
+
+There are six colors, and a custom one at the end. Click that for a picker with a hex code. While it's open, click anywhere on the page to pick the color that's there. Changing the color also changes what's selected.
+
+## Change and finish
+
+| Key | What it does |
+|---|---|
+| `[`, `]` | Moves what's selected behind or in front of the next thing it overlaps |
+| ⇧`[`, ⇧`]` | Moves it all the way to the back or front |
+| ⌫ | Deletes what's selected |
+| ⌘Z, ⇧⌘Z | Undo, redo |
+| ⌘C | Copies the picture and closes the capture |
+| ⌘S | Saves it to Downloads and closes the capture |
+| Esc | Closes a popup, then deselects, then closes the capture |
+
+The buttons also have **Share**, and **Retake** to choose another part of the page. Closing a capture throws away what you drew, without asking.
+
+## The code
+
+It's in [`src/dylib/Patches/ScreenshotMarkup`](src/dylib/Patches/ScreenshotMarkup). [Compare it with the original](https://github.com/OshDubh/RadianTweaks/compare/super-original:main...screenshot-markup) to see everything that changed.
 
 ## License
 
-[MIT](LICENSE). The `radian` command is a changed copy of Ardia's, under the [Apache License 2.0](radian-cli/LICENSE). [Its readme](radian-cli/README.md) lists the changes and the other software in it.
+[MIT](LICENSE), like RadianTweaks. The `radian` command that comes with it is under the [Apache License 2.0](radian-cli/LICENSE).
