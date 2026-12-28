@@ -9,7 +9,7 @@ struct CaptureBar: View {
     let markup: Markup
     let isNarrow: Bool
     let actions: CaptureActions
-    let penMoved: (CGFloat) -> Void
+    let popupMoved: (MarkPopup, CGFloat) -> Void  // the middle of its button
     @Namespace private var highlight
 
     var body: some View {
@@ -37,26 +37,18 @@ struct CaptureBar: View {
             CaptureButton(name: isFilled ? "Filled \(tool.rawValue)" : tool.rawValue, key: (isFilled ? "⇧" : "") + tool.key.uppercased(), symbol: isFilled ? tool.symbol + ".fill" : tool.symbol, isOn: markup.tool == tool) { markup.press(tool) }
                 // Like the one behind Radian's selected tab.
                 .background { if markup.tool == tool { Capsule().fill(.primary.opacity(0.24)).matchedGeometryEffect(id: "tool", in: highlight) } }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("bar")).midX } action: { if tool == .pen { penMoved($0) } }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("bar")).midX } action: { if tool == .pen { popupMoved(.width, $0) } }
         }
         divider
         ForEach(Mark.colors.indices, id: \.self) { index in
-            let isOn = markup.color == index
-            Button { markup.use(color: index) } label: {
-                Circle()
-                    .fill(Color(nsColor: Mark.colors[index].color))
-                    .strokeBorder(.primary.opacity(0.25), lineWidth: 0.5)
-                    .frame(width: 14, height: 14)
-                    .padding(3)
-                    .overlay { if isOn { Circle().strokeBorder(.primary, lineWidth: 1.5) } }
-                    .frame(width: 22, height: 28)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .help(Mark.colors[index].name)
-            .accessibilityLabel(Mark.colors[index].name)
-            .accessibilityAddTraits(isOn ? .isSelected : [])
+            color(Mark.colors[index].name, isOn: markup.color == index) { Circle().fill(Color(nsColor: Mark.colors[index].color)) } action: { markup.use(color: index) }
         }
+        color("Custom Color", isOn: markup.color == Mark.colors.count) {
+            Circle()
+                .fill(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
+                .overlay { if let custom = markup.custom { Circle().fill(Color(nsColor: custom)).padding(2.5) } }
+        } action: { markup.pressCustom() }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("bar")).midX } action: { popupMoved(.color, $0) }
         divider
         CaptureButton(name: "Undo", symbol: "arrow.uturn.backward", action: actions.undo).disabled(!markup.canUndo)
         CaptureButton(name: "Redo", symbol: "arrow.uturn.forward", action: actions.redo).disabled(!markup.canRedo)
@@ -71,36 +63,52 @@ struct CaptureBar: View {
         CaptureButton(name: "Close", symbol: "xmark", action: actions.close)
     }
 
+    private func color(_ name: String, isOn: Bool, @ViewBuilder _ circle: () -> some View, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            circle()
+                .overlay { Circle().strokeBorder(.primary.opacity(0.25), lineWidth: 0.5) }
+                .frame(width: 14, height: 14)
+                .padding(3)
+                .overlay { if isOn { Circle().strokeBorder(.primary, lineWidth: 1.5) } }
+                .frame(width: 22, height: 28)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
     private var divider: some View { Divider().frame(height: 16).padding(.horizontal, 4) }
 }
 
-/// Like the pens on iOS, each shown as thick as it draws.
+/// Looks like the one on iOS, with the same pictures, which macOS has too.
 struct PenWidths: View {
     let markup: Markup
+    private static let pictures = Bundle(path: "/System/Library/Frameworks/PencilKit.framework")
+    @Environment(\.colorScheme) private var scheme
     @Namespace private var highlight
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Mark.widths.indices, id: \.self) { index in
-                let (name, width) = Mark.widths[index], isOn = markup.width == index
+                let name = Mark.widths[index].name, isOn = markup.width == index
                 Button { markup.use(width: index) } label: {
-                    Path { path in
-                        path.move(to: CGPoint(x: 11, y: 21))
-                        path.addLine(to: CGPoint(x: 21, y: 11))
-                    }
-                    .stroke(.primary, style: StrokeStyle(lineWidth: width, lineCap: .round))
-                    .frame(width: 32, height: 32)
-                    .contentShape(.circle)
+                    (Self.pictures?.image(forResource: "com.apple.ink.pen.\(index + 1)").map { Image(nsImage: $0) } ?? Image(systemName: "scribble"))
+                        .renderingMode(.template)
+                        .foregroundStyle((scheme == .dark) == isOn ? .black : .white)
+                        .frame(width: 32, height: 32)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .background { if isOn { Circle().fill(.primary.opacity(0.24)).matchedGeometryEffect(id: "width", in: highlight) } }
+                .background { if isOn { RoundedRectangle(cornerRadius: 8).fill(scheme == .dark ? .white : .black).matchedGeometryEffect(id: "width", in: highlight) } }
                 .help(name)
                 .accessibilityLabel(name)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
-        .padding(4)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(6)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 14))
         .fixedSize()
         .animation(Motion.animation, value: markup.width)
     }

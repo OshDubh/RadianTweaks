@@ -173,12 +173,16 @@ struct Mark {
     }
 }
 
+/// What a button shows when it's pressed again.
+enum MarkPopup { case width, color }
+
 @Observable final class Markup {
     private(set) var tool = MarkTool.rectangle
-    private(set) var color = 0
+    private(set) var color = 0  // after the last one, it's the custom one
+    private(set) var custom: NSColor?
     private(set) var filled: Set<MarkTool> = []  // the shapes that are drawn filled
     private(set) var width = 1  // of the pen
-    var isChoosingWidth = false
+    var popup: MarkPopup?
     private(set) var marks: [Mark] = []
     private(set) var selected: Int?
     private(set) var area = NSRect.zero  // the captured part of the page
@@ -191,9 +195,10 @@ struct Mark {
 
     /// Whether it's in use, or what's selected was drawn with it.
     private func isActive(_ tool: MarkTool) -> Bool { tool == self.tool || selected.map { marks[$0].tool } == tool }
-    var showsWidths: Bool { isChoosingWidth && isActive(.pen) }
+    var shownPopup: MarkPopup? { popup == .width && !isActive(.pen) ? nil : popup }
+    var current: NSColor { color < Mark.colors.count ? Mark.colors[color].color : custom ?? Mark.colors[0].color }
 
-    func use(_ tool: MarkTool) { (self.tool, selected, isChoosingWidth) = (tool, nil, false) }
+    func use(_ tool: MarkTool) { (self.tool, selected, popup) = (tool, nil, nil) }
 
     func use(_ shape: MarkTool, isFilled: Bool) {
         if isFilled { filled.insert(shape) } else { filled.remove(shape) }
@@ -203,7 +208,7 @@ struct Mark {
     /// Its button. Once it's active, a shape switches between filled and outline, and the pen shows its widths.
     func press(_ tool: MarkTool) {
         guard isActive(tool), tool == .pen || tool.canBeFilled else { return use(tool) }
-        if tool == .pen { return isChoosingWidth.toggle() }
+        if tool == .pen { return popup = popup == .width ? nil : .width }
         filled.formSymmetricDifference([tool])
         if let selected { change { $0[selected].isFilled = filled.contains(tool) } }
     }
@@ -215,7 +220,28 @@ struct Mark {
 
     func use(color: Int) {
         self.color = color
-        if let selected { change { $0[selected].color = Mark.colors[color].color } }
+        if popup == .color { popup = nil }
+        if let selected { change { $0[selected].color = current } }
+    }
+
+    /// The last color's button. It uses that color, and shows more of them once it's in use, or if there's none yet.
+    func pressCustom() {
+        if custom != nil, color != Mark.colors.count { use(color: Mark.colors.count) } else { popup = popup == .color ? nil : .color }
+    }
+
+    /// There's one custom color, so a new one takes its place. While it's dragged, `isFirst` is set once.
+    func use(custom hex: Int, isFirst: Bool = true) {
+        guard hex != current.hex else { return }
+        match(NSColor(hex: hex))
+        guard let selected else { return }
+        if isFirst { change { _ in } }
+        marks[selected].color = current
+    }
+
+    /// Makes this the color in use, without changing what's selected.
+    func match(_ color: NSColor) {
+        self.color = Mark.colors.firstIndex { $0.color == color } ?? Mark.colors.count
+        if self.color == Mark.colors.count { custom = color }
     }
 
     func add(_ mark: Mark) { if !mark.isEmpty { change { $0.append(mark) } } }
@@ -257,7 +283,7 @@ struct Mark {
     func select(_ index: Int?) {
         selected = index
         guard let mark = index.map({ marks[$0] }) else { return }
-        color = Mark.colors.firstIndex { $0.color == mark.color } ?? color
+        match(mark.color)
         if mark.isFilled { filled.insert(mark.tool) } else { filled.remove(mark.tool) }
         if mark.tool == .pen { width = Mark.widths.firstIndex { $0.width == mark.width } ?? width }
     }
@@ -338,6 +364,7 @@ final class MarkupCanvas: NSView, NSTextViewDelegate {
     override func resetCursorRects() {
         let inner = bounds.insetBy(dx: Edges.inside, dy: Edges.inside), cursor: NSCursor = markup.tool == .text ? .iBeam : markup.tool == .select ? .arrow : .crosshair
         if !edges.isEmpty { return addCursorRect(inner, cursor: edges.cursor) }
+        if markup.shownPopup == .color { return addCursorRect(inner, cursor: .crosshair) }
         guard let selected = markup.selected.map({ markup.marks[$0] }) else { return addCursorRect(inner, cursor: cursor) }
         addCursorRects(in: inner, around: selected.frame) { point in
             let edges = selected.edges(at: point)
@@ -355,14 +382,14 @@ final class MarkupCanvas: NSView, NSTextViewDelegate {
         frame.stroke()
     }
 
-    private func drawResult() {
+    private func drawResult(withMarks: Bool = true) {
         NSImage(cgImage: picture, size: pageSize).draw(in: NSRect(origin: .zero, size: pageSize), from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
-        for (index, mark) in markup.marks.enumerated() where index != edited { mark.draw() }
+        if withMarks { for (index, mark) in markup.marks.enumerated() where index != edited { mark.draw() } }
     }
 
     // MARK: Pointer
 
-    private var color: NSColor { Mark.colors[markup.color].color }
+    private var color: NSColor { markup.current }
     private func place(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
 
     /// The markup has changed.
@@ -432,7 +459,7 @@ final class MarkupCanvas: NSView, NSTextViewDelegate {
     private func type(at point: NSPoint) {
         edited = markup.text(at: point)
         let old = edited.map { markup.marks[$0] }, font = NSFont.systemFont(ofSize: Mark.font.pointSize * (old?.scale ?? 1), weight: .semibold)
-        if let old, let color = Mark.colors.firstIndex(where: { $0.color == old.color }) { markup.use(color: color) }
+        if let old { markup.match(old.color) }
         let view = NSTextView(usingTextLayoutManager: false), endless = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         view.delegate = self
         view.isRichText = false
@@ -513,21 +540,34 @@ final class MarkupCanvas: NSView, NSTextViewDelegate {
 
     // MARK: Result
 
-    /// As sharp as the page is on this screen.
-    func png() -> Data? {
-        endTyping()
-        let scale = CGFloat(picture.width) / pageSize.width, height = Int((bounds.height * scale).rounded())
-        guard let bitmap = CGContext(data: nil, width: Int((bounds.width * scale).rounded()), height: height, bitsPerComponent: 8, bytesPerRow: 0, space: picture.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+    private var scale: CGFloat { CGFloat(picture.width) / pageSize.width }
+
+    private func image(of part: NSRect, in space: CGColorSpace?, withMarks: Bool = true) -> CGImage? {
+        let height = Int((part.height * scale).rounded())
+        guard let bitmap = CGContext(data: nil, width: Int((part.width * scale).rounded()), height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space ?? CGColorSpace(name: CGColorSpace.sRGB)!,
                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         bitmap.translateBy(x: 0, y: CGFloat(height))
         bitmap.scaleBy(x: scale, y: -scale)
-        bitmap.translateBy(x: -bounds.minX, y: -bounds.minY)
+        bitmap.translateBy(x: -part.minX, y: -part.minY)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
-        drawResult()
+        drawResult(withMarks: withMarks)
         NSGraphicsContext.restoreGraphicsState()
+        return bitmap.makeImage()
+    }
+
+    /// This many pixels across, in sRGB like hex codes. What's drawn only shows in the captured part.
+    func pixels(around point: NSPoint, count: Int) -> CGImage? {
+        let side = CGFloat(count) / scale, before = CGFloat(count / 2)
+        let part = NSRect(x: ((point.x * scale).rounded(.down) - before) / scale, y: ((point.y * scale).rounded(.down) - before) / scale, width: side, height: side)
+        return image(of: part, in: nil, withMarks: bounds.contains(point))
+    }
+
+    /// As sharp as the page is on this screen.
+    func png() -> Data? {
+        endTyping()
         let data = NSMutableData()
-        guard let image = bitmap.makeImage(), let file = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
+        guard let image = image(of: bounds, in: picture.colorSpace), let file = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
         // Other apps then show it as large as it was here.
         CGImageDestinationAddImage(file, image, [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale] as CFDictionary)
         return CGImageDestinationFinalize(file) ? data as Data : nil

@@ -13,8 +13,11 @@ import SwiftUI
     private var resizing: (edges: Edges, original: NSRect, start: NSPoint, last: NSPoint, hasMoved: Bool)?
     private var canvas: MarkupCanvas?
     private var bar: NSView?
-    private var widths: NSView?
-    private var penX: CGFloat = 0  // of its button, in the bar
+    private var popup: (kind: MarkPopup, view: NSView)?
+    private var popupX: [MarkPopup: CGFloat] = [:]  // of their buttons, in the bar
+    private var loupe: Loupe?
+    private weak var field: NSTextField?  // the hex code, while it has the keyboard
+    private var isPicking = false  // a color from the page
     private var hint: NSView?
     private let shareAnchor = NSView()
     private var focus: NSKeyValueObservation?
@@ -107,7 +110,7 @@ import SwiftUI
     /// Without those of the canvas, which are inside its edges.
     override func resetCursorRects() {
         if let resizing { return addCursorRect(bounds, cursor: resizing.edges.cursor) }
-        guard let canvas else { return addCursorRect(bounds, cursor: .crosshair) }
+        guard let canvas, markup.shownPopup != .color else { return addCursorRect(bounds, cursor: .crosshair) }
         addCursorRects(in: bounds, around: canvas.frame) { point in
             let edges = Edges.at(point, of: canvas.frame)
             return !edges.isEmpty ? edges.cursor : canvas.frame.contains(point) ? nil : .arrow
@@ -173,12 +176,18 @@ import SwiftUI
     /// open a preview, so what's pressed here goes straight to the window.
     private func takeMouse(_ event: NSEvent) -> Bool {
         guard let window, event.window === window else { return false }
-        let hit = window.contentView?.superview?.hitTest(event.locationInWindow)
+        if isPicking { return pick(event) }
+        let hit = hit(event.locationInWindow)
         let isHere = isPressed && event.type != .leftMouseDown || hit?.isDescendant(of: self) == true
         switch event.type {
         case .leftMouseDown:
             isPressed = isHere
-            if ![bar, widths].contains(where: { $0.map { hit?.isDescendant(of: $0) == true } == true }) { markup.isChoosingWidth = false }
+            if isButton(hit) { break }
+            if isHere, markup.shownPopup == .color {
+                (isPressed, isPicking) = (false, true)
+                return pick(event)
+            }
+            markup.popup = nil
         case .pressure: break  // the first ones come before the press
         default: guard isPressed else { return false }
         }
@@ -186,6 +195,35 @@ import SwiftUI
         if event.type == .leftMouseUp { isPressed = false }
         window.sendEvent(event)
         return true
+    }
+
+    private func hit(_ place: NSPoint) -> NSView? { window?.contentView?.superview?.hitTest(place) }
+    private func isButton(_ view: NSView?) -> Bool { [bar, popup?.view].contains { $0.map { view?.isDescendant(of: $0) == true } == true } }
+
+    // MARK: Picking a color
+
+    /// The color is the one where the pointer lets go. On the buttons, that's none.
+    private func pick(_ event: NSEvent) -> Bool {
+        if event.type != .pressure { showLoupe(at: event.locationInWindow) }
+        guard event.type == .leftMouseUp else { return true }
+        isPicking = false
+        if loupe?.isHidden == false, let color = loupe?.color {
+            markup.use(custom: color)
+            markup.popup = nil
+        }
+        return true
+    }
+
+    private func showLoupe(at place: NSPoint?) {
+        guard let loupe else { return }
+        loupe.isHidden = true
+        guard let place, let canvas, !isButton(hit(place)) else { return }
+        let point = convert(place, from: nil)
+        guard area.contains(point) else { return }
+        loupe.pixels = canvas.pixels(around: point, count: Loupe.count)
+        let above = point.y - Loupe.size - 16
+        loupe.setFrameOrigin(NSPoint(x: max(4, min(point.x - Loupe.size / 2, bounds.width - Loupe.size - 4)), y: above >= 4 ? above : point.y + 16))
+        loupe.isHidden = false
     }
 
     // MARK: Choosing
@@ -196,8 +234,14 @@ import SwiftUI
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
-    override func mouseMoved(with event: NSEvent) { if start == nil { point(at: event.locationInWindow) } }
-    override func mouseExited(with event: NSEvent) { if start == nil { point(at: nil) } }
+    override func mouseMoved(with event: NSEvent) {
+        showLoupe(at: event.locationInWindow)
+        if start == nil { point(at: event.locationInWindow) }
+    }
+    override func mouseExited(with event: NSEvent) {
+        if !isPicking { showLoupe(at: nil) }
+        if start == nil { point(at: nil) }
+    }
 
     /// Lights up the smallest part of the page there.
     private func point(at place: NSPoint?) {
@@ -302,7 +346,7 @@ import SwiftUI
             retake: { [weak self] in self?.retake() }, share: { [weak self] in self?.share() },
             save: { [weak self] in self?.save() }, copy: { [weak self] in self?.copyPicture() }, close: { [weak self] in self?.close() })
         func make(narrow: Bool) -> NSView {
-            let host = CaptureHost(rootView: CaptureBar(markup: markup, isNarrow: narrow, actions: actions) { [weak self] in self?.penX = $0 })
+            let host = CaptureHost(rootView: CaptureBar(markup: markup, isNarrow: narrow, actions: actions) { [weak self] in self?.popupX[$0] = $1 })
             host.setFrameSize(host.fittingSize)
             return host
         }
@@ -321,39 +365,56 @@ import SwiftUI
         let y = below + size.height <= bounds.height - Self.margin ? below : above >= Self.margin ? above : bounds.height - Self.margin - size.height
         let x = max(Self.margin, min(chosen.midX - size.width / 2, bounds.width - Self.margin - size.width))
         bar.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
-        placeWidths()
+        placePopup()
     }
 
-    private func showWidths() {
-        guard markup.showsWidths != (widths != nil) else { return }
-        if let old = widths {
-            widths = nil
-            return fade(old, from: 1, to: 0) { $0.removeFromSuperview() }
+    private func showPopup() {
+        guard markup.shownPopup != popup?.kind else { return }
+        if let old = popup?.view {
+            if isFocused(old) {
+                window?.makeFirstResponder(self)
+                canvas?.keepTyping()
+            }
+            popup = nil
+            fade(old, from: 1, to: 0) { $0.removeFromSuperview() }
         }
-        let new = CaptureHost(rootView: PenWidths(markup: markup))
+        loupe?.removeFromSuperview()
+        loupe = nil
+        window?.invalidateCursorRects(for: self)
+        guard let kind = markup.shownPopup else { return }
+        let new: NSView = kind == .width ? CaptureHost(rootView: PenWidths(markup: markup)) : CaptureHost(rootView: CustomColor(markup: markup))
         new.setFrameSize(new.fittingSize)
-        widths = new
+        popup = (kind, new)
+        if kind == .color {
+            let loupe = Loupe(frame: NSRect(x: 0, y: 0, width: Loupe.size, height: Loupe.size))
+            loupe.isHidden = true
+            self.loupe = loupe
+            addSubview(loupe)
+        }
         addSubview(new)
-        placeWidths()
+        placePopup()
         fade(new, from: 0, to: 1)
     }
 
-    /// At the pen's button, on the side of the bar where it doesn't cover what's captured, if there's room.
-    private func placeWidths() {
-        guard let bar, let widths, let chosen else { return }
-        let size = widths.frame.size, above = bar.frame.minY - 8 - size.height, below = bar.frame.maxY + 8
+    private func isFocused(_ view: NSView) -> Bool { (window?.firstResponder as? NSView)?.isDescendant(of: view) == true }
+
+    /// At its button, on the side of the bar where it doesn't cover what's captured, if there's room.
+    private func placePopup() {
+        guard let bar, let (kind, popup) = popup, let chosen else { return }
+        let size = popup.frame.size, above = bar.frame.minY - 8 - size.height, below = bar.frame.maxY + 8
         let fitsAbove = above >= Self.margin, fitsBelow = below + size.height <= bounds.height - Self.margin
-        let x = max(Self.margin, min(bar.frame.minX + penX - size.width / 2, bounds.width - Self.margin - size.width))
-        widths.setFrameOrigin(NSPoint(x: x.rounded(), y: fitsBelow && (bar.frame.midY > chosen.midY || !fitsAbove) ? below : above))
+        let x = max(Self.margin, min(bar.frame.minX + (popupX[kind] ?? 0) - size.width / 2, bounds.width - Self.margin - size.width))
+        let y = fitsBelow && (bar.frame.midY > chosen.midY || !fitsAbove) ? below : max(Self.margin, above)
+        popup.setFrameOrigin(NSPoint(x: x.rounded(), y: y))
     }
 
     private func watchMarkup() {
-        withObservationTracking { _ = (markup.tool, markup.color, markup.marks, markup.selected, markup.area, markup.showsWidths) } onChange: { [weak self, weak canvas] in
+        withObservationTracking { _ = (markup.tool, markup.current, markup.marks, markup.selected, markup.area, markup.shownPopup) } onChange: { [weak self, weak canvas] in
             DispatchQueue.main.async {
                 guard let self, let canvas, canvas === self.canvas else { return }
                 self.watchMarkup()
                 if canvas.frame != self.markup.area { self.show(self.markup.area) }  // undone
-                self.showWidths()
+                self.showPopup()
                 canvas.update()
             }
         }
@@ -368,9 +429,10 @@ import SwiftUI
         canvas?.endTyping()
         canvas?.removeFromSuperview()
         bar?.removeFromSuperview()
-        widths?.removeFromSuperview()
-        (canvas, bar, widths, chosen) = (nil, nil, nil, nil)
-        markup.isChoosingWidth = false
+        popup?.view.removeFromSuperview()
+        loupe?.removeFromSuperview()
+        (canvas, bar, popup, loupe, chosen) = (nil, nil, nil, nil, nil)
+        markup.popup = nil
         markup.clear()
         light(nil, animated: false)
         window?.makeFirstResponder(self)
@@ -421,8 +483,15 @@ import SwiftUI
     private func keepKeys() {
         guard focus != nil, let window, let container = superview, !isHiddenOrHasHiddenAncestor else { return }
         let holder = window.firstResponder as? NSView
-        guard window.firstResponder === window || holder?.isDescendant(of: container) == true && holder?.isDescendant(of: self) == false else { return }
-        if let canvas, canvas.isTyping { canvas.keepTyping() } else { window.makeFirstResponder(self) }
+        if let holder, holder.isDescendant(of: self) {
+            field = popup.flatMap { holder.isDescendant(of: $0.view) ? (holder as? NSTextView)?.delegate as? NSTextField : nil }
+            return
+        }
+        guard window.firstResponder === window || holder?.isDescendant(of: container) == true else { return }
+        if popup != nil, let field, field.window === window {
+            window.makeFirstResponder(field)
+            field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)  // or the next key replaces all of it
+        } else if let canvas, canvas.isTyping { canvas.keepTyping() } else { window.makeFirstResponder(self) }
         keysChanged(NSEvent.modifierFlags)  // the page got that change
     }
 
@@ -444,6 +513,11 @@ import SwiftUI
     private func handle(_ event: NSEvent, _ flags: NSEvent.ModifierFlags) -> Bool {
         // Shift would make another character of a bracket.
         let key = (flags == .shift ? event.characters(byApplyingModifiers: []) : event.charactersIgnoringModifiers)?.lowercased()
+        if event.keyCode == 53, markup.shownPopup != nil {
+            markup.popup = nil
+            return true
+        }
+        if let popup, isFocused(popup.view) { return false }
         if let canvas, canvas.isTyping {
             switch (key, flags) {
             case ("z", .command): canvas.undoTyping()
@@ -457,7 +531,7 @@ import SwiftUI
         switch (event.keyCode, key, flags) {
         case (53, _, _):
             if event.isARepeat { break }  // held a little long to finish a text, which isn't about the capture
-            if markup.showsWidths { markup.isChoosingWidth = false } else if markup.selected != nil { markup.select(nil) } else { close() }
+            if markup.selected != nil { markup.select(nil) } else { close() }
         case _ where canvas == nil: return false
         case (51, _, []), (117, _, []): markup.removeSelected()
         case (_, "[", []), (_, "[", .shift): markup.moveSelected(forward: false, allTheWay: flags == .shift)
