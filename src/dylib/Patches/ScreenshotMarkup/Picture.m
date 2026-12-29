@@ -18,7 +18,7 @@ static void Result(RTObserver *observer, RTCounted *browser, int message, int su
 static RTObserver sObserver = { .result = Result };
 
 static NSNumber *Send(int browser, NSString *method, NSDictionary *parameters, void (^done)(NSDictionary *result)) {
-    static int last = 1 << 27;  // far from the numbers others use
+    static int last = 1 << 26;  // far from the numbers others use
     NSNumber *number = @(++last);
     sWaiting[number] = done;
     NSData *json = [NSJSONSerialization dataWithJSONObject:@{ @"id" : number, @"method" : method, @"params" : parameters } options:0 error:nil];
@@ -56,10 +56,7 @@ static NSString *const kParts =
 
 void RTTakePicture(NSView *container, void (^done)(NSData *), void (^parts)(NSArray<NSNumber *> *)) {
     sWaiting = [NSMutableDictionary dictionary];
-    __block int browser = 0;
-    [RTBrowsers() enumerateIndexesUsingBlock:^(NSUInteger each, BOOL *stop) {
-        if (RTBrowserView((int)each).superview == container) browser = (int)each, *stop = YES;
-    }];
+    int browser = RTBrowserIn(container);
     if (!browser) return done(nil);
     RTRelease(sRegistration);
     sObserver.base = RTObserverBase;

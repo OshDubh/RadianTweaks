@@ -18,7 +18,8 @@ static void Install(RTPatch *patch) {
 RT_PATCH(PopOutBetweenTabs) {
     .key = @"popOutBetweenTabs",
     .order = 120,
-    .title = @"Pop Out Videos Only Between Tabs",
+    .title = @"PiP Only Between Tabs",
+    .detail = @"When you switch to another app, videos stay in their page.",
     .section = @"Websites",
     .color = RTColorGreen,
     .glyph = @"<path opacity='0.6' d='M37 18V15C37 12.2 34.8 10 32 10H12C9.2 10 7 12.2 7 15V29C7 31.8 9.2 34 12 34H16'/>"

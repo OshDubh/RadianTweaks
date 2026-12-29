@@ -4,6 +4,7 @@
 #import "Updates/Updates.h"
 #import "StdPatch/Sidebar.h"
 #import "Patches/ScreenshotMarkup/Picture.h"
+#import "Patches/ScreenTime/ScreenTime.h"
 #import "Patches/SwipeSpaces/SpaceDots.h"
 
 // Swift can't see inside structs that hold Objective-C strings.

@@ -63,7 +63,7 @@ static NSString *Verify(RTPatch *patch) {
 
 RT_PATCH(ScreenshotMarkup) {
     .key = @"screenshotMarkup",
-    .order = 125,
+    .order = 126,
     .title = @"Capture and Mark Up",
     .detail = @"Press ⇧⌘2, then click or drag over part of a page. Draw on it, and copy, save or share it.",
     .section = @"Websites",

@@ -33,7 +33,7 @@ import SwiftUI
     private static var shown: (container: NSView, inset: CGFloat)? {
         guard let window = NSApp.keyWindow, let browser = BrowserWindow.all().first(where: { $0.window === window }),
               let tab = browser.tabs.first(where: \.active), let container = tab.container,
-              container.window === window, !container.isHiddenOrHasHiddenAncestor, !container.visibleRect.isEmpty else { return nil }
+              container.window === window, !container.isHiddenOrHasHiddenAncestor, !container.visibleRect.isEmpty, !RTScreenTimeCovers(container) else { return nil }
         return (container, tab.topInset)
     }
 

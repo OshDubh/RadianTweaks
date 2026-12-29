@@ -1,4 +1,6 @@
 // The names of Radian's own classes, in one place for when an update renames them.
+#define RTRadianShell "BrowserShellView"
+#define RTRadianSavedTabsBar "SavedTabsBarView"
 #define RTRadianSidebar "SidebarColumnView"
 #define RTRadianSpaces "SidebarSpacesView"
 #define RTRadianAddTabRow "SidebarAddTabRow"
@@ -27,9 +29,13 @@
 #define RTRadianSearchOffer "SiteSearchOfferView"
 #define RTRadianResultRow "OmniboxResultRowView"
 #define RTRadianFieldCoordinator "TrackedTextField.Coordinator"
+#define RTRadianSettingsCredit "SettingsCreditView"
 // Pops the video out when you switch apps.
 #define RTRadianVideoPopOut "AppSwitchPictureInPicture"
 // A tab's side of the browser engine.
 #define RTRadianSession "CEFSession"
+// The same for browsing data.
+#define RTRadianEngineProfile "CEFEngineProfile"
+#define RTRadianBridgeProfile "CEFBridgeProfile"
 // Its name for a value its views read.
 #define RTRadianInstallUpdate "availableBrowserUpdate"
