@@ -34,6 +34,10 @@ The design follows [DiaTweaks](https://github.com/JaceThings/DiaTweaks). It has 
 - To run a script in web pages, use `RTInstallPageScript`. `Passkeys` does. Pages can send it anything, so check what arrives, and ask `findOrigin:` which site it's from. Never send `Runtime.enable`: sites can tell, and some captchas turn people away for it.
 - Radian's class names go in `StdPatch/Radian.h`.
 
+## Pull requests
+
+Open one pull request per tweak, so each can be reviewed, tried and merged without waiting for the others. A tweak's own options belong in the same one, and so do changes to shared code that only it needs. Fixes to different tweaks go in separate ones too.
+
 ## The command line
 
 `radian-cli` is the `radian` command, in TypeScript. `scripts/get-bun` downloads the version of [Bun](https://bun.sh) that `make` builds it with, into `build/bun`. In Radian, `Patches/CommandLine` answers it. It has two parts:
