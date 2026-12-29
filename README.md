@@ -33,6 +33,12 @@ It needs two things turned on, and tells you if one is missing:
 
 Suggesting passkeys while you type in a field, and passkeys in a frame inside another site, don't work. If you have an extension that does the same thing, turn it off.
 
+## Screen Time
+
+With **Screen Time** on, the sites you visit count in **System Settings > Screen Time**, like Safari's do. A site you set a limit for there is covered when its time is up, and its sound stops. A site you block there is covered right away.
+
+If you share Screen Time across devices, your other ones show these sites too. Clearing Radian's history also clears them. Private windows are never counted, and limits don't apply in them, but blocked sites stay blocked.
+
 ## Command Line
 
 With **Command Line** on, agents and scripts on your Mac can use Radian with the `radian` command: read and fill in pages in background tabs, with the sites you're signed in to, and organize tabs, folders and spaces.

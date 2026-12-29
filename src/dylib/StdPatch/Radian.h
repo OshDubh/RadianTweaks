@@ -27,5 +27,8 @@
 #define RTRadianVideoPopOut "AppSwitchPictureInPicture"
 // A tab's side of the browser engine.
 #define RTRadianSession "CEFSession"
+// The same for browsing data.
+#define RTRadianEngineProfile "CEFEngineProfile"
+#define RTRadianBridgeProfile "CEFBridgeProfile"
 // Its name for a value its views read.
 #define RTRadianInstallUpdate "availableBrowserUpdate"

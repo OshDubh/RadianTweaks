@@ -198,3 +198,20 @@ private func elements(_ array: Any?) -> [Any] { array.map { Mirror(reflecting: $
         NSApp.orderedWindows.compactMap(BrowserWindow.init) + NSApp.windows.filter { !NSApp.orderedWindows.contains($0) }.compactMap(BrowserWindow.init)
     }
 }
+
+/// Radian's browsing data.
+@objc(RTProfiles) final class Profiles: NSObject {
+    private static weak var registry: AnyObject?
+
+    /// The id of the browsing data CEF's side of a profile has. Nil for a private one.
+    @objc(identifierOf:) static func identifier(of engine: NSObject?) -> String? {
+        // It's the same for every window, and history can be cleared without one.
+        for window in NSApp.windows {
+            if registry != nil { break }
+            registry = child(child(child(window.windowController, "model"), "host"), "registry") as AnyObject?
+        }
+        guard let engine else { return nil }
+        for (key, profile) in pairs(child(registry, "_dataProfiles")) where child(profile, "backend") as? NSObject === engine { return raw(key) as? String }
+        return nil
+    }
+}
