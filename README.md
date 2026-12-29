@@ -1,8 +1,8 @@
-Screenshot + markup tool for Radian, blending iOS's screenshot markup and Arc's. 
+Two Tweaks: 
+1. Screenshot + markup tool for Radian, blending iOS's screenshot markup and Arc's. [Jump ↓](#Screenshot-+-Markup)
+2. Adds menu commands to the command bar + tunes it slightly to be closer to how it is in Arc. [Jump ↓](#Command-bar-tweaks)
 
-Also runs menu commands from the command bar, like Arc.
-
-## Features
+## Screenshot + Markup
 ### Capture part of a page
 `⇧⌘2` or `File > Capture...`. Element based select / click + drag.
 
@@ -42,26 +42,10 @@ Six standard colours + a colour picker. While the picker is active, click anywhe
 
 ### Undo, copy, save and share
 `⌘Z` and `⇧⌘Z` undo and redo. `⌘C` to copy the picture and `⌘S` to save it to Downloads, and both close the capture. The buttons also have **Share**, and **Retake** to choose another part of the page.
+
 ![Undoing a rectangle, a circle and an arrow, redoing them, and copying the picture](media/finish.webp)
 
-## Command bar
-### Menu commands
-`⌘T` or `⌘L`, type part of a command's name and press `Enter`. Works for what's in the menus, the tab's right click menu, your Spaces and folders. The ones you use most come first.
-
-`Tab` in an empty bar (or `/` then space) only lists commands. Turn them off or move them in `Settings > Search`.
-
-![Typing “capt” in the command bar to start a capture, then pressing Tab to list only commands and zooming in](media/commands.webp)
-
-### Website searches
-Searching one website looks like it does in Arc, in the website's colour.
-
-![Typing “youtu” and pressing Tab to search YouTube for funny cats](media/search.webp)
-
-Part of a shortcut is enough, so `@y` then `Space` or `Tab` searches YouTube if its shortcut is `@youtube`. If more than one matches, the first in `Settings > Search` is used. Only for shortcuts that start with a symbol, like `@`.
-
-![Typing “@y” and pressing Space to search YouTube for funny cats](media/shortcut.webp)
-
-## Shortcuts
+### Shortcuts
 
 | Key | Action |
 |---|---|
@@ -78,3 +62,20 @@ Part of a shortcut is enough, so `@y` then `Space` or `Tab` searches YouTube if 
 | `⌘Z` / `⇧⌘Z` | Undo / redo |
 | `⌘C` / `⌘S` | Copy / save to Downloads |
 | `Esc` | Close a popup → deselect → close the capture |
+
+
+## Command bar tweaks
+### Menu commands
+The command bar now includes menu commands, the available right click menu for the current tab and spaces / folders. Sorted by frequency. 
+
+`Tab` when you open the bar / `/+space`  only lists commands. Toggle-able in `Settings > Search`.
+
+![Typing “capt” in the command bar to start a capture, then pressing Tab to list only commands and zooming in](media/commands.webp)
+
+### Search shortcuts
+Slightly restyles the search shortcut bar to use the site's colour scheme + small tweaks. Like Arc, auto-selects the first search shortcut match on space / tab. 
+
+![Typing “@y” and pressing Space to search YouTube for funny cats](media/shortcut.webp)
+
+<img width="1619" height="570" alt="image" src="https://github.com/user-attachments/assets/27e95e65-b88a-4b5b-8a59-dbf356f9b0c8" />
+
