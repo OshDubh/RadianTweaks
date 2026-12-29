@@ -63,8 +63,7 @@ static NSString *Verify(RTPatch *patch) { return patch->on ? [RTBarCommands prob
 RT_PATCH(BarCommands) {
     .key = @"barCommands",
     .order = 35,
-    .title = @"Menu Commands in the Command Bar",
-    .detail = @"Type what’s in a menu, like Pin Tab or New Window, and press Return. Website searches look like Arc’s too.",
+    .title = @"Command Bar Tweaks",
     .section = @"Command Bar",
     .color = RTColorPink,
     .glyph = @"<rect opacity='0.55' x='7' y='10' width='30' height='24' rx='6'/><path d='M14 18L18 22L14 26M22 26H30'/>",
